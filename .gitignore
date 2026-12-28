@@ -1,3 +1,8 @@
 /build/
 /docs-init/
 /myshot
+
+# Temporary README and screenshot assets
+/README.md
+/assets/afterglow.jpg
+/assets/editor.webp
