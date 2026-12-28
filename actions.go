@@ -1,13 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"embed"
-	"image"
-	"image/color"
-	"image/draw"
-	"image/jpeg"
 	"os"
 	"path/filepath"
 	"time"
@@ -81,24 +75,4 @@ func recordGIF(ctx context.Context, src sc.Source) ([]byte, error) {
 			}
 		}
 	}
-}
-
-// Embed the directory so builds without the optional demo artwork still work.
-//
-//go:embed assets
-var assets embed.FS
-
-func sample() *image.RGBA {
-	if data, err := assets.ReadFile("assets/afterglow.jpg"); err == nil {
-		if src, err := jpeg.Decode(bytes.NewReader(data)); err == nil {
-			img := image.NewRGBA(src.Bounds())
-			draw.Draw(img, img.Bounds(), src, image.Point{}, draw.Src)
-			return img
-		}
-	}
-	img := image.NewRGBA(image.Rect(0, 0, 1080, 560))
-	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{32, 36, 48, 255}), image.Point{}, draw.Src)
-	logo := iris.Image(180, 180, color.White)
-	draw.Draw(img, image.Rect(450, 190, 630, 370), logo, image.Point{}, draw.Over)
-	return img
 }

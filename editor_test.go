@@ -13,15 +13,20 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func sample() *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, 1080, 560))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	return img
+}
+
 func TestEditor(t *testing.T) {
-	start(false, nil, func(view func()) {
+	start(false, nil, func(view func(), load func(*image.RGBA)) {
 		tt := ui.NewTester(view, 980, 640)
-		if _, ok := tt.Find("Capture window"); !ok {
-			t.Fatal("missing window picker")
+		defer tt.Close()
+		if _, ok := tt.Find("Try the editor"); ok {
+			t.Fatal("unexpected start screen")
 		}
-		if err := tt.Click("Try the editor"); err != nil {
-			t.Fatal(err)
-		}
+		load(sample())
 		tt.Frame()
 		tt.Key(0, ui.KeyK)
 		tt.Drag(ui.Point{X: 400, Y: 360}, ui.Point{X: 200, Y: 240})
@@ -62,14 +67,12 @@ func TestViewport(t *testing.T) {
 }
 
 func TestCompactToolbar(t *testing.T) {
-	start(false, nil, func(view func()) {
+	start(false, nil, func(view func(), load func(*image.RGBA)) {
 		// The headless window has no traffic lights; reserve their width.
 		const width = 860 - 70
 		tt := ui.NewTester(view, width, 400)
 		defer tt.Close()
-		if err := tt.Click("Try the editor"); err != nil {
-			t.Fatal(err)
-		}
+		load(sample())
 		tt.Frame()
 		var right float32
 		for _, name := range []string{"New capture", "Undo", "Redo", "Rectangle", "Arrow", "Blur", "Mask", "Spot", "Number", "Text", "Crop", "Rectangle color", "Rectangle thickness", "Zoom", "Save…", "Copy PNG"} {
@@ -88,12 +91,10 @@ func TestCompactToolbar(t *testing.T) {
 }
 
 func TestRectangleShortcutAndControls(t *testing.T) {
-	start(false, nil, func(view func()) {
+	start(false, nil, func(view func(), load func(*image.RGBA)) {
 		tt := ui.NewTester(view, 980, 640)
 		defer tt.Close()
-		if err := tt.Click("Try the editor"); err != nil {
-			t.Fatal(err)
-		}
+		load(sample())
 		tt.Frame()
 		for _, key := range []ui.Key{ui.KeyA, ui.KeyB, ui.KeyX, ui.KeyS, ui.KeyC, ui.KeyK, ui.KeyT} {
 			tt.Key(0, key)
@@ -207,11 +208,10 @@ func TestReducedPreview(t *testing.T) {
 }
 
 func TestZoom(t *testing.T) {
-	start(false, nil, func(view func()) {
+	start(false, nil, func(view func(), load func(*image.RGBA)) {
 		tt := ui.NewTester(view, 980, 640)
-		if err := tt.Click("Try the editor"); err != nil {
-			t.Fatal(err)
-		}
+		defer tt.Close()
+		load(sample())
 		tt.Frame()
 		for _, tc := range []struct {
 			mods ui.Modifiers

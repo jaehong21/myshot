@@ -45,7 +45,7 @@ func main() {
 	}
 }
 
-func start(verify bool, result chan<- error, test func(func())) {
+func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA))) {
 	var win *mygo.Window
 	status := ui.NewSignal("")
 	zoom := newCanvasZoom()
@@ -69,7 +69,17 @@ func start(verify bool, result chan<- error, test func(func())) {
 	var overlay *mygo.Window
 	var stop context.CancelFunc
 	recording := ui.NewSignal(false)
-	show := func() { win.Show(); win.Focus() }
+	show := func() {
+		if preview.Peek() != nil || len(windows.Peek()) > 0 {
+			win.Show()
+			win.Focus()
+		}
+	}
+	openEditor := &mygo.MenuItem{Label: "Open Editor", Disabled: true, Click: func(*mygo.MenuItem, *mygo.Window) {
+		if overlay == nil && !busy.Peek() {
+			show()
+		}
+	}}
 	needsAccess := ui.NewSignal(false)
 	guideOpened := ui.NewSignal(false)
 	var cancelGuide context.CancelFunc
@@ -80,7 +90,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 	}
 	openGuide := func() {
 		if checkAccess() {
-			status.Set("Screen recording allowed. Start a capture when ready.")
+			prefs.message.Set("")
 			return
 		}
 		if cancelGuide != nil {
@@ -89,7 +99,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		cancelGuide = cancel
 		guideOpened.Set(true)
-		status.Set("Use the first list, not System Audio Recording Only. Save edits before restarting.")
+		prefs.message.Set("Use the first list, not System Audio Recording Only. Save edits before restarting.")
 		go func() {
 			defer cancel()
 			_, err := pf.Guide(ctx, pf.ScreenRecording, pf.GuideOptions{})
@@ -98,9 +108,9 @@ func start(verify bool, result chan<- error, test func(func())) {
 			}
 			win.Update(func() {
 				if checkAccess() {
-					status.Set("Screen recording allowed. Start a capture when ready.")
+					prefs.message.Set("")
 				} else if err != nil {
-					status.Set("Open Privacy & Security → Screen & System Audio Recording. " + err.Error())
+					prefs.message.Set("Open Privacy & Security → Screen & System Audio Recording. " + err.Error())
 				}
 			})
 		}()
@@ -125,12 +135,17 @@ func start(verify bool, result chan<- error, test func(func())) {
 	report := func(err error) {
 		busy.Set(false)
 		if err != nil {
+			if preview.Peek() == nil && len(windows.Peek()) == 0 {
+				prefs.message.Set(err.Error())
+				prefs.open()
+				return
+			}
 			status.Set(err.Error())
 		}
 	}
 	allow := func() bool {
 		if !checkAccess() {
-			show()
+			prefs.open()
 			openGuide()
 			return false
 		}
@@ -139,24 +154,33 @@ func start(verify bool, result chan<- error, test func(func())) {
 	}
 	accept := func(img *image.RGBA) {
 		load(img)
+		openEditor.SetEnabled(true)
 		if prefs.p.CopyOriginal {
 			export(false, false)
 		}
 	}
-	hideForCapture := func() {
-		if prefs.win != nil && !prefs.win.IsDestroyed() {
+	hideForCapture := func() func() {
+		visible := win.IsVisible()
+		settingsVisible := prefs.win != nil && !prefs.win.IsDestroyed() && prefs.win.IsVisible()
+		if settingsVisible {
 			prefs.win.Hide()
 		}
 		win.Hide()
+		return func() {
+			if visible {
+				show()
+			}
+			if settingsVisible {
+				prefs.openPage(prefs.page.Peek())
+			}
+		}
 	}
 	var cancelPicker context.CancelFunc
 	selectWindow := func() {
 		if busy.Peek() || overlay != nil || !allow() {
 			return
 		}
-		visible := win.IsVisible()
-		settingsVisible := prefs.win != nil && !prefs.win.IsDestroyed() && prefs.win.IsVisible()
-		hideForCapture()
+		restore := hideForCapture()
 		ctx, cancel := context.WithCancel(context.Background())
 		cancelPicker = cancel
 		go func() {
@@ -167,14 +191,12 @@ func start(verify bool, result chan<- error, test func(func())) {
 				report(err)
 				if img != nil {
 					accept(img)
+					show()
 				} else if err != nil {
 					checkAccess()
-				}
-				if visible || img != nil || err != nil {
 					show()
-				}
-				if settingsVisible && img == nil {
-					prefs.open()
+				} else {
+					restore()
 				}
 			})
 		}()
@@ -184,9 +206,10 @@ func start(verify bool, result chan<- error, test func(func())) {
 			return
 		}
 		display := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
+		var restore func()
 		if !src.IsWindow() {
 			src = sc.DisplaySource(display.ID)
-			hideForCapture()
+			restore = hideForCapture()
 		}
 		opts := sc.Options{HideCursor: !prefs.p.ShowCursor}
 		go func() {
@@ -206,6 +229,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 					return
 				}
 				b := display.Bounds
+				captured := false
 				closeOverlay := func() {
 					if overlay != nil {
 						overlay.Destroy()
@@ -224,21 +248,35 @@ func start(verify bool, result chan<- error, test func(func())) {
 							crop := image.NewRGBA(image.Rectangle{Max: r.Size()})
 							draw.Draw(crop, crop.Bounds(), img, r.Min, draw.Src)
 							accept(crop)
+							captured = true
 							closeOverlay()
 						})
 					})
 				})
-				overlay.OnClosed(func() { overlay = nil; show() })
+				overlay.OnClosed(func() {
+					overlay = nil
+					if captured {
+						show()
+					} else if restore != nil {
+						restore()
+					}
+				})
 				overlay.OnReadyToShow(overlay.Show)
 			})
 		}()
+	}
+	closeList := func() {
+		if preview.Peek() == nil {
+			win.Hide()
+		}
+		windows.Set(nil)
 	}
 	list := func() {
 		if busy.Peek() || overlay != nil {
 			return
 		}
-		if len(windows.Peek()) > 0 {
-			windows.Set(nil)
+		if len(windows.Peek()) > 0 && win.IsVisible() {
+			closeList()
 			return
 		}
 		if !allow() {
@@ -249,8 +287,14 @@ func start(verify bool, result chan<- error, test func(func())) {
 			defer cancel()
 			items, err := sc.Windows(ctx)
 			win.Update(func() {
+				if err == nil && len(items) == 0 {
+					err = errors.New("no windows available to capture")
+				}
 				report(err)
-				windows.Set(items)
+				if err == nil {
+					windows.Set(items)
+				}
+				show()
 			})
 		}()
 	}
@@ -337,25 +381,13 @@ func start(verify bool, result chan<- error, test func(func())) {
 			if recording.Peek() {
 				stop()
 			} else if !busy.Peek() {
-				windows.Set(nil)
+				closeList()
 				tool.Set("Rectangle")
 			}
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			editorBar{preview: preview, busy: busy, recording: recording, undo: undo, redo: redo, tool: tool, rect: rect, zoom: zoom, keys: prefs.keys,
 				area: selectArea, window: selectWindow, full: full, windows: list, stop: func() { stop() }, edit: edit, export: export}.view()
-			ui.Show(needsAccess.Get, func() {
-				ui.Row().Style(s.Align(s.Center), s.Gap(12), s.Padding(12), s.Radius(10), s.Background(s.Palette.Surface)).Children(func() {
-					ui.Column().Style(s.Grow(1), s.Basis(0), s.Gap(3)).Children(func() {
-						ui.Text("Screen recording access").Style(s.FontWeight(s.Bold))
-						ui.Text("Turn on MyShot in Screen & System Audio Recording. If missing, drag it from the guide or use +.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-					})
-					ui.PrimaryButton("Open Settings…").OnClick(openGuide)
-					ui.Show(guideOpened.Get, func() {
-						ui.Button("Restart MyShot").OnClick(func() { mygo.App.Relaunch() })
-					})
-				})
-			})
 			ui.Show(func() bool { return preview.Get() != nil }, func() {
 				zoom.shortcuts()
 				ui.Dynamic(func() { prefs.keys.Get().bind(tool.Get() == "Text", export) })
@@ -368,7 +400,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 			})
 			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 				ui.Show(func() bool { return len(windows.Get()) > 0 }, func() {
-					ui.ScrollView().Style(s.Width(320), s.Padding(8)).Children(func() {
+					ui.ScrollView().Style(s.Width(320), s.When(func() bool { return preview.Get() == nil }, s.Width(s.Fill)), s.Padding(8)).Children(func() {
 						ui.For(windows, func(w sc.Window) uint64 { return w.ID }, func(w sc.Window) {
 							ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(4)).Children(func() {
 								ui.Text(w.App+" · "+w.Title).Style(s.Grow(1), s.Basis(0), s.MaxLines(1))
@@ -378,9 +410,9 @@ func start(verify bool, result chan<- error, test func(func())) {
 						})
 					})
 				})
-				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Stretch), s.Background(s.Palette.Surface)).Children(func() {
-					ui.Dynamic(func() {
-						if img := preview.Get(); img != nil {
+				ui.Dynamic(func() {
+					if img := preview.Get(); img != nil {
+						ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Stretch), s.Background(s.Palette.Surface)).Children(func() {
 							canvas(img, nil, zoom, currentStroke, func(a, z image.Point) {
 								if busy.Peek() {
 									return
@@ -397,20 +429,8 @@ func start(verify bool, result chan<- error, test func(func())) {
 								doc.add(m)
 								refresh()
 							})
-						} else {
-							ui.Column().Style(s.Grow(1), s.Justify(s.Center), s.Align(s.Center), s.Gap(16)).Children(func() {
-								ui.Row().Style(s.Gap(8)).Children(func() {
-									ui.PrimaryButton("Capture area").Disabled(busy).OnClick(selectArea)
-									ui.Button("Capture window").Disabled(busy).OnClick(selectWindow)
-									ui.Button("Full screen").Disabled(busy).OnClick(full)
-									ui.Button("Window list / GIF…").Disabled(busy).OnClick(list)
-								})
-								ui.ButtonBase().Label("Try the editor").OnClick(func() { load(sample()) }).Disabled(busy).Children(func() {
-									ui.Text("Try the editor").Style(s.TextColor(s.Palette.TextMuted), s.FontSize(13))
-								})
-							})
-						}
-					})
+						})
+					}
 				})
 			})
 			if verify {
@@ -419,7 +439,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 		})
 	}
 	if test != nil {
-		test(view)
+		test(view, load)
 		return
 	}
 	title := "MyShot"
@@ -432,7 +452,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 		prefs.keys.Set(prefs.p.copyKeys())
 		mygo.Theme.SetSource(prefs.p.Appearance)
 	}
-	win = mygo.NewWindow(mygo.WindowOptions{Title: title, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 52, Width: 980, Height: 640, MinWidth: 860, MinHeight: 400, Content: ui.View(view)})
+	win = mygo.NewWindow(mygo.WindowOptions{Title: title, Hidden: !verify, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 52, Width: 980, Height: 640, MinWidth: 860, MinHeight: 400, Content: ui.View(view)})
 	if !verify {
 		prefs.needsAccess, prefs.guideOpened, prefs.openGuide = needsAccess, guideOpened, openGuide
 		checkAccess()
@@ -443,7 +463,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 		}
 		mygo.App.OnActivate(func(visible bool) {
 			if !visible && overlay == nil && !busy.Peek() {
-				show()
+				prefs.open()
 			}
 		})
 		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
@@ -455,7 +475,6 @@ func start(verify bool, result chan<- error, test func(func())) {
 			}
 		})
 		if err := errors.Join(loadErr, prefs.register()); err != nil {
-			status.Set(err.Error())
 			prefs.message.Set(err.Error())
 		}
 		openSettings := func(*mygo.MenuItem, *mygo.Window) {
@@ -473,7 +492,8 @@ func start(verify bool, result chan<- error, test func(func())) {
 			{Label: "Capture Area", Click: func(*mygo.MenuItem, *mygo.Window) { selectArea() }},
 			{Label: "Capture Window", Click: func(*mygo.MenuItem, *mygo.Window) { selectWindow() }},
 			{Label: "Full Screen", Click: func(*mygo.MenuItem, *mygo.Window) { full() }},
-			{Label: "Open Editor", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
+			{Label: "Window List / GIF…", Click: func(*mygo.MenuItem, *mygo.Window) { list() }},
+			mygo.Separator(), openEditor,
 			mygo.Separator(), {Label: "Settings…", Click: openSettings},
 			{Label: "About MyShot", Click: openAbout},
 			mygo.Separator(), {Role: mygo.RoleQuit},
@@ -488,6 +508,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 		} else {
 			log.Print(err)
 		}
+		prefs.open()
 	}
 	if verify {
 		go func() {
