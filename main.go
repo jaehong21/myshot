@@ -25,10 +25,24 @@ import (
 //go:embed assets/MenuBar.png
 var menuBarIcon []byte
 
+func showInDock() {
+	if mygo.App.ActivationPolicy() != mygo.ActivationPolicyRegular {
+		mygo.App.Dock.Show()
+	}
+}
+
+func visibleWindow(w *mygo.Window) bool {
+	return w != nil && !w.IsDestroyed() && w.IsVisible()
+}
+
 func main() {
 	verify := flag.Bool("verify", false, "check capture of MyShot's own window without requesting permission")
 	flag.Parse()
 	result := make(chan error, 1)
+	if !*verify {
+		// Avoid activating the app before macOS tells us whether this is a login launch.
+		mygo.App.Dock.Hide()
+	}
 	mygo.App.WhenReady(func() { start(*verify, result, nil) })
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
@@ -71,6 +85,7 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 	recording := ui.NewSignal(false)
 	show := func() {
 		if preview.Peek() != nil || len(windows.Peek()) > 0 {
+			showInDock()
 			win.Show()
 			win.Focus()
 		}
@@ -161,7 +176,7 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 	}
 	hideForCapture := func() func() {
 		visible := win.IsVisible()
-		settingsVisible := prefs.win != nil && !prefs.win.IsDestroyed() && prefs.win.IsVisible()
+		settingsVisible := visibleWindow(prefs.win)
 		if settingsVisible {
 			prefs.win.Hide()
 		}
@@ -461,8 +476,8 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 				prefs.message.Set("")
 			}
 		}
-		mygo.App.OnActivate(func(visible bool) {
-			if !visible && overlay == nil && !busy.Peek() {
+		mygo.App.OnActivate(func(bool) {
+			if overlay == nil && !busy.Peek() {
 				prefs.open()
 			}
 		})
@@ -498,7 +513,16 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 			{Label: "About MyShot", Click: openAbout},
 			mygo.Separator(), {Role: mygo.RoleQuit},
 		})})
+		// Only the editor and settings count; the capture overlay is transient.
+		prefs.updateDock = func() {
+			if err == nil && prefs.p.HideFromDock && !visibleWindow(win) && !visibleWindow(prefs.win) {
+				mygo.App.Dock.Hide()
+			} else {
+				showInDock()
+			}
+		}
 		if err == nil {
+			win.OnHide(prefs.updateDock)
 			win.OnClose(func(e *mygo.CloseEvent) {
 				if !e.Quitting {
 					e.PreventDefault()
@@ -508,7 +532,11 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 		} else {
 			log.Print(err)
 		}
-		prefs.open()
+		if mygo.App.WasOpenedAtLogin() && err == nil && prefs.message.Peek() == "" {
+			prefs.updateDock()
+		} else {
+			prefs.open()
+		}
 	}
 	if verify {
 		go func() {

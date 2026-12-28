@@ -14,6 +14,7 @@ import (
 )
 
 type preferences struct {
+	HideFromDock             bool
 	Appearance               mygo.ThemeSource
 	Area, Window, Full       string
 	Copy, CopyHide           string
@@ -22,7 +23,7 @@ type preferences struct {
 }
 
 func defaults() preferences {
-	return preferences{Appearance: mygo.ThemeSystem, Area: "Alt+Shift+4", Copy: "CmdOrCtrl+C", CopyHide: "CmdOrCtrl+Shift+C"}
+	return preferences{HideFromDock: true, Appearance: mygo.ThemeSystem, Area: "Alt+Shift+4", Copy: "CmdOrCtrl+C", CopyHide: "CmdOrCtrl+Shift+C"}
 }
 
 type copyKeys struct{ copy, hide ui.KeyShortcut }
@@ -111,6 +112,7 @@ type settings struct {
 	page                     *ui.Signal[string]
 	p                        preferences
 	win                      *mygo.Window
+	updateDock               func()
 	area, window, full       func()
 	needsAccess, guideOpened *ui.Signal[bool]
 	openGuide, onFocus       func()
@@ -150,6 +152,7 @@ func (c *settings) open() {
 }
 
 func (c *settings) openPage(name string) {
+	showInDock()
 	if c.win == nil || c.win.IsDestroyed() {
 		c.page = ui.NewSignal(name)
 		c.win = mygo.NewWindow(mygo.WindowOptions{
@@ -157,6 +160,8 @@ func (c *settings) openPage(name string) {
 			Content: ui.View(func() { c.view(mygo.App.OpenAtLogin(), mygo.App.Version()) }),
 		})
 		c.win.OnFocus(c.onFocus)
+		c.win.OnHide(c.updateDock)
+		c.win.OnClosed(c.updateDock)
 	} else {
 		c.page.Set(name)
 	}
@@ -167,6 +172,7 @@ func (c *settings) openPage(name string) {
 func (c *settings) view(openAtLogin bool, version string) {
 	ui.Shortcut(0, ui.KeyEscape, func() { c.win.Close() })
 	login := ui.NewSignal(openAtLogin)
+	hideFromDock := ui.NewSignal(c.p.HideFromDock)
 	copyOriginal := ui.NewSignal(c.p.CopyOriginal)
 	cursor := ui.NewSignal(c.p.ShowCursor)
 	folder := ui.NewSignal(c.p.Folder)
@@ -197,6 +203,12 @@ func (c *settings) view(openAtLogin bool, version string) {
 			return
 		}
 		openAtLogin = on
+	})
+	ui.Watch(hideFromDock.Get, func(on, _ bool) {
+		if c.p.HideFromDock != on {
+			c.p.HideFromDock = on
+			save()
+		}
 	})
 	ui.Watch(copyOriginal.Get, func(on, _ bool) {
 		if c.p.CopyOriginal != on {
@@ -285,6 +297,8 @@ func (c *settings) view(openAtLogin bool, version string) {
 			ui.Text("App").Style(title)
 			ui.Column().Style(card).Children(func() {
 				toggle("Launch at login", login)
+				divider()
+				toggle("Hide from Dock", hideFromDock)
 				divider()
 				ui.Row().Style(row, s.MinHeight(40)).Children(func() {
 					ui.Text("Appearance").Style(s.FontSize(13))
