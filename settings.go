@@ -108,13 +108,16 @@ func (p preferences) save() error {
 }
 
 type settings struct {
-	p                  preferences
-	win                *mygo.Window
-	area, window, full func()
-	message            *ui.Signal[string]
-	keys               *ui.Signal[copyKeys]
-	listening          bool
-	mode               uintptr
+	page                     *ui.Signal[string]
+	p                        preferences
+	win                      *mygo.Window
+	area, window, full       func()
+	needsAccess, guideOpened *ui.Signal[bool]
+	openGuide, onFocus       func()
+	message                  *ui.Signal[string]
+	keys                     *ui.Signal[copyKeys]
+	listening                bool
+	mode                     uintptr
 }
 
 func (c *settings) registerCapture(acc string, name string, run func()) error {
@@ -143,19 +146,27 @@ func (c *settings) register() error {
 }
 
 func (c *settings) open() {
+	c.openPage(generalPage)
+}
+
+func (c *settings) openPage(name string) {
 	if c.win == nil || c.win.IsDestroyed() {
+		c.page = ui.NewSignal(name)
 		c.win = mygo.NewWindow(mygo.WindowOptions{
-			Title: "MyShot Settings", Width: 548, Height: 708, DisableResize: true, DisableFullScreen: true,
-			Content: ui.View(c.view),
+			Title: "MyShot Settings", Width: settingsWidth, Height: settingsHeight, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 52, DisableResize: true, DisableFullScreen: true,
+			Content: ui.View(func() { c.view(mygo.App.OpenAtLogin(), mygo.App.Version()) }),
 		})
+		c.win.OnFocus(c.onFocus)
+	} else {
+		c.page.Set(name)
 	}
 	c.win.Show()
 	c.win.Focus()
 }
 
-func (c *settings) view() {
+func (c *settings) view(openAtLogin bool, version string) {
 	ui.Shortcut(0, ui.KeyEscape, func() { c.win.Close() })
-	login := ui.NewSignal(mygo.App.OpenAtLogin())
+	login := ui.NewSignal(openAtLogin)
 	copyOriginal := ui.NewSignal(c.p.CopyOriginal)
 	cursor := ui.NewSignal(c.p.ShowCursor)
 	folder := ui.NewSignal(c.p.Folder)
@@ -177,21 +188,46 @@ func (c *settings) view() {
 		save()
 	})
 	ui.Watch(login.Get, func(on, prev bool) {
-		if on == mygo.App.OpenAtLogin() {
+		if on == openAtLogin {
 			return
 		}
 		if err := mygo.App.SetOpenAtLogin(on); err != nil {
 			login.Set(prev)
 			c.message.Set(err.Error())
+			return
+		}
+		openAtLogin = on
+	})
+	ui.Watch(copyOriginal.Get, func(on, _ bool) {
+		if c.p.CopyOriginal != on {
+			c.p.CopyOriginal = on
+			save()
 		}
 	})
-	ui.Watch(copyOriginal.Get, func(on, _ bool) { c.p.CopyOriginal = on; save() })
-	ui.Watch(cursor.Get, func(on, _ bool) { c.p.ShowCursor = on; save() })
-	ui.Watch(folder.Get, func(path, _ string) { c.p.Folder = path; save() })
-	row := s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10))
-	card := s.Of(s.Padding(14), s.Gap(10), s.Radius(10), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	title := s.Of(s.FontSize(13), s.FontWeight(s.Bold))
-	hint := s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	ui.Watch(cursor.Get, func(on, _ bool) {
+		if c.p.ShowCursor != on {
+			c.p.ShowCursor = on
+			save()
+		}
+	})
+	ui.Watch(folder.Get, func(path, _ string) {
+		if c.p.Folder != path {
+			c.p.Folder = path
+			save()
+		}
+	})
+	row := s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.MinHeight(36))
+	card := s.Of(s.Padding(0, 10), s.Radius(12), s.Background(settingsSurface), s.Align(s.Stretch))
+	title := s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.Margin(0, 10))
+	hint := s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+	divider := func() { ui.Box().Style(s.Height(1), s.Background(settingsLine)) }
+	toggle := func(name string, on *ui.Signal[bool]) {
+		ui.Row().Style(row).Children(func() {
+			ui.Text(name).Style(s.FontSize(13))
+			ui.Spacer()
+			ui.Switch(on, "").Label(name)
+		})
+	}
 	shortcut := func(name string, value *string, run func()) {
 		key, _ := ui.ParseKeyShortcut(*value)
 		sig := ui.NewSignal(key)
@@ -217,7 +253,7 @@ func (c *settings) view() {
 			save()
 		})
 		ui.Row().Style(row).Children(func() {
-			ui.Text(name)
+			ui.Text(name).Style(s.FontSize(13))
 			ui.Spacer()
 			ui.ShortcutRecorder(sig).Label(name).OnRecording(c.recording).Validate(func(k ui.KeyShortcut) error {
 				if err := c.p.validateShortcut(value, k); err != nil {
@@ -240,62 +276,105 @@ func (c *settings) view() {
 			}).Style(s.Width(178))
 		})
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(10)).Children(func() {
-		ui.Text("General").Style(title)
-		ui.Column().Style(card).Children(func() {
-			ui.Row().Style(row).Children(func() {
-				ui.Text("Appearance")
-				ui.Spacer()
-				ui.Segmented(appearance, "System", "Light", "Dark")
+	settingsLayout(c.page, func(name string) {
+		switch name {
+		case aboutPage:
+			aboutView(version)
+			return
+		case generalPage:
+			ui.Text("App").Style(title)
+			ui.Column().Style(card).Children(func() {
+				toggle("Launch at login", login)
+				divider()
+				ui.Row().Style(row, s.MinHeight(40)).Children(func() {
+					ui.Text("Appearance").Style(s.FontSize(13))
+					ui.Spacer()
+					ui.Segmented(appearance, "System", "Light", "Dark")
+				})
 			})
-			ui.Switch(login, "Launch at login")
-			ui.Switch(cursor, "Include pointer in screenshots")
-			ui.Switch(copyOriginal, "Copy original when opening the editor")
-			ui.Text("Off by default. The original may contain information you plan to mask.").Style(hint)
-		})
-		ui.Text("Global shortcuts").Style(title)
-		ui.Column().Style(card).Children(func() {
-			shortcut("Capture area", &c.p.Area, c.area)
-			shortcut("Capture window", &c.p.Window, c.window)
-			shortcut("Full screen", &c.p.Full, c.full)
-		})
-		ui.Text("Editor shortcuts").Style(title)
-		ui.Column().Style(card).Children(func() {
-			shortcut("Copy PNG", &c.p.Copy, nil)
-			shortcut("Copy and hide", &c.p.CopyHide, nil)
-		})
-		ui.Text("Save location").Style(title)
-		ui.Row().Style(card, row).Children(func() {
-			ui.Text(func() string {
-				if folder.Get() == "" {
-					return "Last used folder"
-				}
-				return folder.Get()
-			}).Style(s.Grow(1), s.Basis(0), s.MaxLines(1))
-			ui.Show(func() bool { return folder.Get() != "" }, func() { ui.Button("Reset").OnClick(func() { folder.Set("") }) })
-			ui.Button("Choose…").OnClick(func() {
-				parent, path := c.win, folder.Peek()
-				go func() {
-					paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Directory: true, CreateDirectories: true, DefaultPath: path, ButtonLabel: "Choose"})
-					parent.Update(func() {
-						if err != nil {
-							c.message.Set(err.Error())
-						} else if len(paths) > 0 {
-							folder.Set(paths[0])
-						}
+			ui.Text("Permissions").Style(title, s.MarginTop(22))
+			ui.Show(func() bool { return !c.needsAccess.Get() }, func() {
+				ui.Row().Style(card, row).Children(func() {
+					ui.Text("Screen recording").Style(s.FontSize(13))
+					ui.Spacer()
+					ui.Text("Allowed").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				})
+			})
+			ui.Show(c.needsAccess.Get, func() {
+				ui.Column().Style(card, s.Padding(10), s.Gap(6)).Children(func() {
+					ui.Text("Screen recording access").Style(s.FontSize(13), s.FontWeight(s.Medium))
+					ui.Text("Turn on MyShot in Screen & System Audio Recording. If missing, drag it from the guide or use +.").Style(hint)
+					ui.Row().Style(row).Children(func() {
+						ui.PrimaryButton("Open System Settings…").OnClick(c.openGuide)
+						ui.Show(c.guideOpened.Get, func() {
+							ui.Button("Restart MyShot").OnClick(func() { mygo.App.Relaunch() })
+						})
 					})
-				}()
+				})
 			})
-		})
+		case shortcutsPage:
+			ui.OnCleanup(func() {
+				if c.listening {
+					c.recording(false)
+				}
+			})
+			ui.Text("Global shortcuts").Style(title)
+			ui.Column().Style(card).Children(func() {
+				shortcut("Capture area", &c.p.Area, c.area)
+				divider()
+				shortcut("Capture window", &c.p.Window, c.window)
+				divider()
+				shortcut("Full screen", &c.p.Full, c.full)
+			})
+			ui.Text("Editor shortcuts").Style(title, s.MarginTop(22))
+			ui.Column().Style(card).Children(func() {
+				shortcut("Copy PNG", &c.p.Copy, nil)
+				divider()
+				shortcut("Copy and hide", &c.p.CopyHide, nil)
+			})
+		case screenshotsPage:
+			ui.Text("Capture").Style(title)
+			ui.Column().Style(card).Children(func() {
+				toggle("Include pointer in screenshots", cursor)
+				divider()
+				toggle("Copy original when opening the editor", copyOriginal)
+				ui.Text("Off by default. The original may contain information you plan to mask.").Style(hint, s.MarginBottom(8))
+			})
+			ui.Text("Export").Style(title, s.MarginTop(22))
+			ui.Row().Style(card, row, s.MinHeight(40)).Children(func() {
+				ui.Text("Save location").Style(s.FontSize(13))
+				ui.Spacer()
+				ui.Text(func() string {
+					if folder.Get() == "" {
+						return "Last used folder"
+					}
+					return folder.Get()
+				}).Style(s.MinWidth(0), s.MaxWidth(220), s.MaxLines(1), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				ui.Show(func() bool { return folder.Get() != "" }, func() { ui.Button("Reset").OnClick(func() { folder.Set("") }) })
+				ui.Button("Choose…").OnClick(func() {
+					parent, path := c.win, folder.Peek()
+					go func() {
+						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Directory: true, CreateDirectories: true, DefaultPath: path, ButtonLabel: "Choose"})
+						parent.Update(func() {
+							if err != nil {
+								c.message.Set(err.Error())
+							} else if len(paths) > 0 {
+								folder.Set(paths[0])
+							}
+						})
+					}()
+				})
+			})
+		}
 		ui.Text(c.message).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 	})
 }
 
-func applicationMenu(open func(*mygo.MenuItem, *mygo.Window)) *mygo.Menu {
+func applicationMenu(open, about func(*mygo.MenuItem, *mygo.Window)) *mygo.Menu {
 	edit := &mygo.MenuItem{Role: mygo.RoleEditMenu}
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout}, mygo.Separator(),
+			{Label: "About MyShot", Click: about}, mygo.Separator(),
 			{Label: "Settings…", Accelerator: "CmdOrCtrl+Comma", Click: open}, mygo.Separator(),
 			{Role: mygo.RoleServices}, mygo.Separator(),
 			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide},

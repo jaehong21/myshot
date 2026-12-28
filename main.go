@@ -434,12 +434,13 @@ func start(verify bool, result chan<- error, test func(func())) {
 	}
 	win = mygo.NewWindow(mygo.WindowOptions{Title: title, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 52, Width: 980, Height: 640, MinWidth: 860, MinHeight: 400, Content: ui.View(view)})
 	if !verify {
+		prefs.needsAccess, prefs.guideOpened, prefs.openGuide = needsAccess, guideOpened, openGuide
 		checkAccess()
-		win.OnFocus(func() {
+		prefs.onFocus = func() {
 			if needsAccess.Peek() && checkAccess() {
-				status.Set("Screen recording allowed. Start a capture when ready.")
+				prefs.message.Set("")
 			}
-		})
+		}
 		mygo.App.OnActivate(func(visible bool) {
 			if !visible && overlay == nil && !busy.Peek() {
 				show()
@@ -462,13 +463,19 @@ func start(verify bool, result chan<- error, test func(func())) {
 				prefs.open()
 			}
 		}
-		mygo.App.SetMenu(applicationMenu(openSettings))
+		openAbout := func(*mygo.MenuItem, *mygo.Window) {
+			if overlay == nil {
+				prefs.openPage(aboutPage)
+			}
+		}
+		mygo.App.SetMenu(applicationMenu(openSettings, openAbout))
 		_, err := mygo.NewTray(mygo.TrayOptions{Icon: menuBarIcon, IconIsTemplate: true, ToolTip: "MyShot", Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{Label: "Capture Area", Click: func(*mygo.MenuItem, *mygo.Window) { selectArea() }},
 			{Label: "Capture Window", Click: func(*mygo.MenuItem, *mygo.Window) { selectWindow() }},
 			{Label: "Full Screen", Click: func(*mygo.MenuItem, *mygo.Window) { full() }},
 			{Label: "Open Editor", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 			mygo.Separator(), {Label: "Settings…", Click: openSettings},
+			{Label: "About MyShot", Click: openAbout},
 			mygo.Separator(), {Role: mygo.RoleQuit},
 		})})
 		if err == nil {

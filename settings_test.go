@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"os"
 	"testing"
 
@@ -32,6 +33,74 @@ func TestPreferences(t *testing.T) {
 	legacy, err := readSettings()
 	if err != nil || legacy.Full != "Alt+Shift+1" || legacy.copyKeys() != defaults().copyKeys() {
 		t.Fatal(legacy, err)
+	}
+}
+
+func TestSettingsPages(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	c := &settings{p: defaults(), page: ui.NewSignal(generalPage), needsAccess: ui.NewSignal(false), guideOpened: ui.NewSignal(false), message: ui.NewSignal("")}
+	c.p.Folder = "/Users/example/Documents/Projects/MyShot/Long folder name/Screenshots"
+	tt := ui.NewTester(func() { c.view(false, "0.1.0") }, settingsWidth, settingsHeight)
+	defer tt.Close()
+	if r, ok := tt.Find(generalPage); !ok || r.Y != 52 || r.W != settingsSidebarWidth-20 {
+		t.Fatalf("expected General directly below title bar: %+v", r)
+	}
+	for _, tc := range []struct{ page, item string }{
+		{shortcutsPage, "Capture window"}, {screenshotsPage, "Choose…"},
+		{aboutPage, "Report an issue"}, {generalPage, "Appearance"},
+	} {
+		if err := tt.Click(tc.page); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if r, ok := tt.Find(tc.item); !ok || r.X < settingsSidebarWidth || r.X+r.W > settingsWidth-20 || r.Y < 52 || r.Y+r.H > settingsHeight {
+			t.Fatalf("%s: %s at %+v, %v", tc.page, tc.item, r, tt.Texts())
+		}
+		if tc.page == aboutPage {
+			if err := tt.Click(tc.item); err != nil {
+				t.Fatal(err)
+			}
+			if got := tt.OpenedURLs(); len(got) != 1 || got[0] != projectURL+"/issues/new" {
+				t.Fatal(got)
+			}
+		}
+		if tc.page == generalPage || tc.page == screenshotsPage {
+			label := "Launch at login"
+			if tc.page == screenshotsPage {
+				label = "Include pointer in screenshots"
+			}
+			r, ok := tt.Find(label)
+			y := int(r.Y + r.H/2)
+			img := tt.Image()
+			if !ok || r.X != settingsSidebarWidth+30 || img.RGBAAt(settingsWidth-36, y) == img.RGBAAt(settingsWidth-80, y) {
+				t.Fatalf("expected %s label on the left and switch on the right: %+v", label, r)
+			}
+		}
+		for _, dark := range []bool{false, true} {
+			tt.SetDark(dark)
+			tt.Frame()
+			r, _ := tt.Find(tc.page)
+			img := tt.Image()
+			y := int(r.Y + r.H/2)
+			bg := img.RGBAAt(settingsSidebarWidth-16, y)
+			if bg.R != bg.G || img.RGBAAt(17, y) == bg {
+				t.Fatalf("%s: expected neutral selection and left-aligned icon", tc.page)
+			}
+			// Measure the painted symbol, including any padding inside its bitmap.
+			var ink image.Rectangle
+			for j := y - 9; j < y+9; j++ {
+				for i := 19; i < 37; i++ {
+					p := img.RGBAAt(i, j)
+					if p.R > 195 && p.G > 195 && p.B > 195 {
+						ink = ink.Union(image.Rect(i, j, i+1, j+1))
+					}
+				}
+			}
+			if ink.Dx() < 15 || ink.Dy() < 11 || ink.Min.X+ink.Max.X != 56 || ink.Min.Y+ink.Max.Y != 2*y {
+				t.Fatalf("%s symbol too small or off center: %v, want center (28,%d)", tc.page, ink, y)
+			}
+		}
 	}
 }
 
