@@ -12,7 +12,7 @@ func TestPreferences(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	got, err := readSettings()
-	if err != nil || got != defaults() || got.CopyOriginal {
+	if err != nil || got != defaults() || got.CopyOriginal || !got.HideFromDock {
 		t.Fatalf("defaults: %+v %v", got, err)
 	}
 	key, err := ui.ParseKeyShortcut(got.Area)
@@ -31,7 +31,7 @@ func TestPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy, err := readSettings()
-	if err != nil || legacy.Full != "Alt+Shift+1" || legacy.copyKeys() != defaults().copyKeys() {
+	if err != nil || !legacy.HideFromDock || legacy.Full != "Alt+Shift+1" || legacy.copyKeys() != defaults().copyKeys() {
 		t.Fatal(legacy, err)
 	}
 }
@@ -43,6 +43,15 @@ func TestSettingsPages(t *testing.T) {
 	c.p.Folder = "/Users/example/Documents/Projects/MyShot/Long folder name/Screenshots"
 	tt := ui.NewTester(func() { c.view(false, "0.1.0") }, settingsWidth, settingsHeight)
 	defer tt.Close()
+	r, ok := tt.Find("Hide from Dock")
+	if !ok {
+		t.Fatal("missing Dock preference")
+	}
+	tt.ClickAt(ui.Point{X: settingsWidth - 36, Y: r.Y + r.H/2})
+	tt.Frame()
+	if saved, err := readSettings(); err != nil || saved.HideFromDock || c.p.HideFromDock {
+		t.Fatalf("Dock preference not saved: %+v %v", saved, err)
+	}
 	if r, ok := tt.Find(generalPage); !ok || r.Y != 52 || r.W != settingsSidebarWidth-20 {
 		t.Fatalf("expected General directly below title bar: %+v", r)
 	}
