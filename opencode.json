@@ -1,0 +1,36 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "lsp": {
+    "gopls": {
+      "command": ["mise", "exec", "--", "gopls"],
+      "extensions": [".go"],
+      "initialization": { "staticcheck": true }
+    },
+    "golangci-lint": {
+      "command": ["mise", "exec", "--", "golangci-lint-langserver"],
+      "extensions": [".go"],
+      "initialization": {
+        "command": [
+          "golangci-lint",
+          "run",
+          "--output.json.path=stdout",
+          "--show-stats=false",
+          "--issues-exit-code=1",
+          "--allow-parallel-runners"
+        ]
+      }
+    }
+  },
+  "formatter": {
+    "gofmt": {
+      "command": ["mise", "exec", "--", "gofmt", "-w", "$FILE"],
+      "extensions": [".go"]
+    }
+  },
+  "commands": {
+    "lint": {
+      "description": "Check Go packages with golangci-lint",
+      "template": "Run `mise run lint` and report any findings with file paths and line numbers."
+    }
+  }
+}
