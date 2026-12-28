@@ -1,0 +1,99 @@
+[tools]
+go = "1.27.5"
+"go:golang.org/x/tools/gopls" = "0.25.0"
+golangci-lint = "2.16.0"
+golangci-lint-langserver = "0.0.12"
+
+[tasks.fmt]
+description = "Format Go packages with gofmt"
+run = "go fmt ./..."
+
+[tasks.lint]
+description = "Lint Go packages with golangci-lint"
+run = "golangci-lint run ./..."
+
+[tasks.test]
+description = "Run Go tests with the race detector"
+run = "go test -race ./..."
+
+[tasks.run]
+description = "Install and launch MyShot"
+depends = ["install"]
+run = "open /Applications/MyShot.app"
+
+[tasks.install]
+description = "Build, sign, and install MyShot in /Applications"
+alias = "app"
+run = '''
+#!/bin/bash
+set -euo pipefail
+
+dest=/Applications/MyShot.app
+bundle_id=com.jaehong21.myshot
+identity=${SIGN_IDENTITY:-}
+if [[ -z "$identity" ]]; then
+  identity=$(security find-identity -v -p codesigning | awk '/"Developer ID Application: / {print $2}')
+  if [[ ! "$identity" =~ ^[A-Fa-f0-9]{40}$ ]]; then
+    echo "Select one Developer ID Application certificate with SIGN_IDENTITY." >&2
+    exit 1
+  fi
+fi
+
+work=$(mktemp -d /Applications/.myshot-install.XXXXXXXX)
+app="$work/MyShot.app"
+cleanup() {
+  if [[ -d "$work/previous" && ! -e "$dest" ]]; then
+    mv "$work/previous" "$dest" || return 1
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+go build -tags mygo_noinspector -trimpath -o "$app/Contents/MacOS/MyShot" .
+cp Info.plist "$app/Contents/Info.plist"
+cp assets/MyShot.icns "$app/Contents/Resources/"
+permissionflow=$(go list -json=Dir github.com/egoist/mygo/plugins/permissionflow | plutil -extract Dir raw -)
+cp "$permissionflow/NOTICE.md" "$app/Contents/Resources/PermissionFlow-NOTICE.md"
+codesign --force --options runtime --timestamp=none --sign "$identity" "$app"
+codesign --verify --strict --verbose=2 "$app"
+requirement="identifier \"$bundle_id\" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+codesign --verify -R="$requirement" "$app"
+
+if [[ -e "$dest" || -L "$dest" ]]; then
+  if [[ -L "$dest" || $(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist") != "$bundle_id" ]]; then
+    echo "Refusing to replace an unrelated application: $dest" >&2
+    exit 1
+  fi
+  # A new binary must still satisfy the previous Developer ID build's
+  # designated requirement, including the team. Never fall back to ad hoc.
+  previous=$(codesign -d -r- "$dest" 2>&1 | sed -n 's/^designated => //p')
+  [[ -n "$previous" ]]
+  codesign --verify -R="$previous" "$app"
+fi
+
+# Ask only the installed copy and the old local prototype to quit normally.
+running=$(/usr/bin/osascript -l JavaScript - "$bundle_id" "$dest" "$PWD/build/MyShot.app" <<'JS'
+ObjC.import('AppKit')
+function run([id, ...paths]) {
+  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id).js
+    .filter(a => paths.includes(ObjC.unwrap(a.bundleURL.path)))
+  for (const a of apps) a.terminate
+  return apps.map(a => a.processIdentifier).join(' ')
+}
+JS
+)
+for pid in $running; do
+  for ((i=0; i<100; i++)); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "Quit MyShot before installing." >&2
+    exit 1
+  fi
+done
+if [[ -d "$dest" ]]; then mv "$dest" "$work/previous"; fi
+mv "$app" "$dest"
+echo "Installed $dest"
+if [[ -n "$running" ]]; then open -g "$dest"; fi
+'''
