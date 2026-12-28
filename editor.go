@@ -17,10 +17,16 @@ import (
 	"golang.org/x/image/font/opentype"
 )
 
+type stroke struct {
+	color color.NRGBA
+	width int
+}
+
 type mark struct {
 	kind     string
 	from, to image.Point
 	text     string
+	stroke   stroke
 }
 
 func (m mark) rect() image.Rectangle { return image.Rectangle{Min: m.from, Max: m.to}.Canon() }
@@ -104,7 +110,9 @@ func (d *document) render() *image.RGBA {
 		g.SetHexColor("#FF402D")
 		g.SetLineWidth(3.5 * scale)
 		switch m.kind {
-		case "Box":
+		case "Rectangle":
+			g.SetColor(m.stroke.color)
+			g.SetLineWidth(float64(m.stroke.width))
 			g.DrawRectangle(x, y, u-x, v-y)
 			g.Stroke()
 		case "Arrow":

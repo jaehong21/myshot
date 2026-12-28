@@ -22,7 +22,7 @@ var tools = []struct {
 	code      ui.Key
 	hint      string
 }{
-	{"Box", "R", ui.KeyR, "Drag to outline a rectangle."},
+	{"Rectangle", "R", ui.KeyR, "Drag to outline a rectangle."},
 	{"Arrow", "A", ui.KeyA, "Drag from the tail to the point."},
 	{"Blur", "B", ui.KeyB, "Blur softens detail. Use Mask for sensitive information."},
 	{"Mask", "X", ui.KeyX, "Drag to cover sensitive information with opaque black."},

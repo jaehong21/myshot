@@ -72,14 +72,94 @@ func TestCompactToolbar(t *testing.T) {
 		}
 		tt.Frame()
 		var right float32
-		for _, name := range []string{"New capture", "Undo", "Redo", "Box", "Arrow", "Blur", "Mask", "Spot", "Number", "Text", "Crop", "Image size", "Zoom", "Save…", "Copy PNG"} {
+		for _, name := range []string{"New capture", "Undo", "Redo", "Rectangle", "Arrow", "Blur", "Mask", "Spot", "Number", "Text", "Crop", "Rectangle color", "Rectangle thickness", "Zoom", "Save…", "Copy PNG"} {
 			r, ok := tt.Find(name)
 			if !ok || r.X < right || r.X+r.W > width || r.Y+r.H > 52 || r.W < 20 {
 				t.Fatalf("%s: %+v after %v", name, r, right)
 			}
 			right = r.X + r.W
 		}
+		swatch, _ := tt.Find("Rectangle color")
+		thickness, _ := tt.Find("Rectangle thickness")
+		if swatch.Y != thickness.Y || swatch.H != thickness.H || swatch.Y+swatch.H/2 != 26 {
+			t.Fatalf("misaligned toolbar controls: color %+v, thickness %+v", swatch, thickness)
+		}
 	})
+}
+
+func TestRectangleShortcutAndControls(t *testing.T) {
+	start(false, nil, func(view func()) {
+		tt := ui.NewTester(view, 980, 640)
+		defer tt.Close()
+		if err := tt.Click("Try the editor"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		for _, key := range []ui.Key{ui.KeyA, ui.KeyB, ui.KeyX, ui.KeyS, ui.KeyC, ui.KeyK, ui.KeyT} {
+			tt.Key(0, key)
+			tt.Frame()
+			if _, ok := tt.Find("Rectangle color"); ok {
+				t.Fatalf("key %v did not switch tools", key)
+			}
+			tt.Key(0, ui.KeyR)
+			tt.Frame()
+			if _, ok := tt.Find("Rectangle color"); !ok {
+				t.Fatalf("R did not restore rectangle after %v", key)
+			}
+		}
+		if err := tt.Click("Rectangle thickness"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if err := tt.Click("12 px"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if _, ok := tt.Find("12 px"); ok {
+			t.Fatal("thickness popover stayed open")
+		}
+		for _, name := range []string{"Rectangle color", "Blue", "Rectangle color", "Custom color"} {
+			if err := tt.Click(name); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+		}
+	})
+}
+
+func TestRectanglePreviewAndHistory(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 200, 120))
+	draw.Draw(src, src.Bounds(), image.White, image.Point{}, draw.Src)
+	controls := rectangleControls{ui.NewSignal(s.RGB(10, 200, 30)), ui.NewSignal(8)}
+	zoom := newCanvasZoom()
+	doc := document{original: src}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+			canvas(src, nil, zoom, controls.stroke, func(a, b image.Point) {
+				doc.add(mark{kind: "Rectangle", from: a, to: b, stroke: controls.stroke()})
+			})
+		})
+	}, 240, 160)
+	defer tt.Close()
+	tt.PressButton(ui.Point{X: 180, Y: 120}, 0, 1)
+	tt.MoveTo(ui.Point{X: 60, Y: 50})
+	check := func(img *image.RGBA, x, y int) {
+		t.Helper()
+		for _, offset := range []int{-5, -3, 0, 3, 5} {
+			want := color.RGBA{10, 200, 30, 255}
+			if offset == -5 || offset == 5 {
+				want = color.RGBA{255, 255, 255, 255}
+			}
+			if got := img.RGBAAt(x, y+offset); got != want {
+				t.Fatalf("offset %d: got %v want %v", offset, got, want)
+			}
+		}
+	}
+	check(tt.Image(), 100, 50)
+	tt.ReleaseButton(ui.Point{X: 60, Y: 50}, 0)
+	controls.color.Set(s.RGB(255, 0, 0))
+	controls.width.Set(2)
+	check(doc.render(), 80, 30)
 }
 
 func TestReducedPreview(t *testing.T) {
@@ -92,7 +172,7 @@ func TestReducedPreview(t *testing.T) {
 	zoom := newCanvasZoom()
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-			canvas(src, nil, zoom, func(image.Point, image.Point) {})
+			canvas(src, nil, zoom, nil, func(image.Point, image.Point) {})
 		})
 	}, 196, 118)
 	defer tt.Close()
@@ -154,7 +234,7 @@ func TestArea(t *testing.T) {
 	var r image.Rectangle
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-			canvas(image.NewRGBA(image.Rect(0, 0, 1600, 900)), &ui.Point{}, nil, func(a, b image.Point) { r = image.Rectangle{Min: a, Max: b}.Canon() })
+			canvas(image.NewRGBA(image.Rect(0, 0, 1600, 900)), &ui.Point{}, nil, nil, func(a, b image.Point) { r = image.Rectangle{Min: a, Max: b}.Canon() })
 		})
 	}, 800, 450)
 	tt.Drag(ui.Point{X: 450, Y: 300}, ui.Point{X: 50, Y: 50})
@@ -172,7 +252,7 @@ func TestAreaGuidesAndDimming(t *testing.T) {
 	draw.Draw(src, src.Bounds(), image.White, image.Point{}, draw.Src)
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-			canvas(src, &ui.Point{X: 20, Y: 30}, nil, func(image.Point, image.Point) {})
+			canvas(src, &ui.Point{X: 20, Y: 30}, nil, nil, func(image.Point, image.Point) {})
 		})
 	}, 240, 160)
 	if tt.Image().RGBAAt(20, 30).R != 0 {
@@ -219,10 +299,10 @@ func TestSpotlightBrightness(t *testing.T) {
 
 func TestRedactionAndCrop(t *testing.T) {
 	d := document{original: sample()}
-	d.add(mark{"Mask", image.Pt(200, 200), image.Pt(400, 400), ""})
-	d.add(mark{"Blur", image.Pt(150, 150), image.Pt(450, 450), ""})
-	d.add(mark{"Text", image.Pt(200, 200), image.Point{}, "테스트"})
-	d.add(mark{"Crop", image.Pt(175, 175), image.Pt(500, 500), ""})
+	d.add(mark{kind: "Mask", from: image.Pt(200, 200), to: image.Pt(400, 400)})
+	d.add(mark{kind: "Blur", from: image.Pt(150, 150), to: image.Pt(450, 450)})
+	d.add(mark{kind: "Text", from: image.Pt(200, 200), text: "테스트"})
+	d.add(mark{kind: "Crop", from: image.Pt(175, 175), to: image.Pt(500, 500)})
 	img := d.render()
 	if img.Rect.Size() != image.Pt(325, 325) {
 		t.Fatal(img.Rect)
@@ -235,7 +315,7 @@ func TestRedactionAndCrop(t *testing.T) {
 		}
 	}
 	d.index = 0
-	d.add(mark{"Spot", image.Pt(100, 100), image.Pt(500, 500), ""})
+	d.add(mark{kind: "Spot", from: image.Pt(100, 100), to: image.Pt(500, 500)})
 	if len(d.history) != 1 || d.render().RGBAAt(210, 210) != d.original.RGBAAt(210, 210) {
 		t.Fatal("undo branch or spotlight")
 	}

@@ -141,7 +141,7 @@ func crosshair(p *ui.Painter, box ui.Rect, at ui.Point, guides bool) {
 	}
 }
 
-func canvas(img *image.RGBA, initialPointer *ui.Point, zoom *canvasZoom, done func(image.Point, image.Point)) {
+func canvas(img *image.RGBA, initialPointer *ui.Point, zoom *canvasZoom, currentStroke func() stroke, done func(image.Point, image.Point)) {
 	area := initialPointer != nil
 	bitmap := ui.NewBitmap(img)
 	var reduced *ui.Bitmap
@@ -236,11 +236,19 @@ func canvas(img *image.RGBA, initialPointer *ui.Point, zoom *canvasZoom, done fu
 			return
 		}
 		if dragging {
-			c := s.Hex("#2694ff")
-			p.Line(x, y, u, y, 2, c)
-			p.Line(u, y, u, v, 2, c)
-			p.Line(u, v, x, v, 2, c)
-			p.Line(x, v, x, y, 2, c)
+			c, width := s.Hex("#2694ff"), float32(2)
+			if currentStroke != nil {
+				if st := currentStroke(); st.width > 0 {
+					v := st.color
+					c = s.RGBA(v.R, v.G, v.B, float32(v.A)/255)
+					width = float32(st.width) * r.W / float32(size.X)
+				}
+			}
+			p.Clip(box, 0, func() {
+				p.Clip(r, 0, func() {
+					p.Border(ui.Rect{X: x - width/2, Y: y - width/2, W: u - x + width, H: v - y + width}, c, width, width/2)
+				})
+			})
 		}
 	})
 	el.OnPointer(func(e ui.PointerEvent) {

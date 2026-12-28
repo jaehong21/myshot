@@ -56,7 +56,14 @@ func start(verify bool, result chan<- error, test func(func())) {
 	busy := ui.NewSignal(false)
 	preview := ui.NewSignal[*image.RGBA](nil)
 	windows := ui.NewSignalFunc[[]sc.Window](nil, slices.Equal)
-	tool := ui.NewSignal("Box")
+	tool := ui.NewSignal("Rectangle")
+	rect := rectangleControls{ui.NewSignal(s.Hex("#FF402D")), ui.NewSignal(4)}
+	currentStroke := func() stroke {
+		if tool.Peek() == "Rectangle" {
+			return rect.stroke()
+		}
+		return stroke{}
+	}
 	label := ui.NewSignal("")
 	var doc document
 	var overlay *mygo.Window
@@ -209,7 +216,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 						cursor := mygo.Screen.CursorScreenPoint()
 						pointer := ui.Point{X: float32(cursor.X - b.X), Y: float32(cursor.Y - b.Y)}
-						canvas(img, &pointer, nil, func(a, z image.Point) {
+						canvas(img, &pointer, nil, nil, func(a, z image.Point) {
 							r := image.Rectangle{Min: a, Max: z}.Canon()
 							if r.Dx() < 2 || r.Dy() < 2 {
 								return
@@ -331,11 +338,11 @@ func start(verify bool, result chan<- error, test func(func())) {
 				stop()
 			} else if !busy.Peek() {
 				windows.Set(nil)
-				tool.Set("Box")
+				tool.Set("Rectangle")
 			}
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			editorBar{preview: preview, busy: busy, recording: recording, undo: undo, redo: redo, tool: tool, zoom: zoom, keys: prefs.keys,
+			editorBar{preview: preview, busy: busy, recording: recording, undo: undo, redo: redo, tool: tool, rect: rect, zoom: zoom, keys: prefs.keys,
 				area: selectArea, window: selectWindow, full: full, windows: list, stop: func() { stop() }, edit: edit, export: export}.view()
 			ui.Show(needsAccess.Get, func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(12), s.Padding(12), s.Radius(10), s.Background(s.Palette.Surface)).Children(func() {
@@ -352,14 +359,11 @@ func start(verify bool, result chan<- error, test func(func())) {
 			ui.Show(func() bool { return preview.Get() != nil }, func() {
 				zoom.shortcuts()
 				ui.Dynamic(func() { prefs.keys.Get().bind(tool.Get() == "Text", export) })
-				ui.Dynamic(func() {
-					if tool.Get() == "Text" {
-						ui.TextInput(label).Placeholder("Type a label, then click the image · Esc to finish").Label("Annotation text").Style(s.Margin(8, 16))
-					} else {
-						for _, t := range tools {
-							ui.Shortcut(0, t.code, func() { tool.Set(t.name) })
-						}
-					}
+				for _, t := range tools {
+					ui.Shortcut(0, t.code, func() { tool.Set(t.name) })
+				}
+				ui.Show(func() bool { return tool.Get() == "Text" }, func() {
+					ui.TextInput(label).Placeholder("Type a label, then click the image · Esc to finish").Label("Annotation text").Style(s.Margin(8, 16))
 				})
 			})
 			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
@@ -377,12 +381,12 @@ func start(verify bool, result chan<- error, test func(func())) {
 				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Stretch), s.Background(s.Palette.Surface)).Children(func() {
 					ui.Dynamic(func() {
 						if img := preview.Get(); img != nil {
-							canvas(img, nil, zoom, func(a, z image.Point) {
+							canvas(img, nil, zoom, currentStroke, func(a, z image.Point) {
 								if busy.Peek() {
 									return
 								}
 								origin := doc.bounds().Min
-								m := mark{tool.Peek(), a.Add(origin), z.Add(origin), label.Peek()}
+								m := mark{kind: tool.Peek(), from: a.Add(origin), to: z.Add(origin), text: label.Peek(), stroke: currentStroke()}
 								if m.kind == "Text" && m.text == "" {
 									status.Set("Enter a label first.")
 									return
