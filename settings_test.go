@@ -18,7 +18,7 @@ func TestPreferences(t *testing.T) {
 	if err != nil || key.Key != ui.Key4 || key.Mods != ui.Alt|ui.Shift {
 		t.Fatalf("area shortcut: %v %v", key, err)
 	}
-	p := preferences{Full: "Super+Shift+1", Folder: "/tmp/My Shots", ShowCursor: true}
+	p := preferences{Window: "Alt+Shift+5", Full: "Super+Shift+1", Folder: "/tmp/My Shots", ShowCursor: true}
 	if err := p.save(); err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +84,11 @@ func TestCopyBindings(t *testing.T) {
 
 func TestShortcutConflicts(t *testing.T) {
 	p := defaults()
+	p.Window = "Alt+Shift+5"
+	if p.validateShortcut(&p.Window, p.copyKeys().copy) == nil ||
+		p.validateShortcut(&p.Full, ui.KeyShortcut{Mods: ui.Alt | ui.Shift, Key: ui.Key5}) == nil {
+		t.Fatal("window shortcut conflict accepted")
+	}
 	for _, key := range []ui.KeyShortcut{p.copyKeys().hide, {Mods: ui.Cmd, Key: ui.KeyS}, {Mods: ui.Alt | ui.Shift, Key: ui.Key4}} {
 		if p.validateShortcut(&p.Copy, key) == nil {
 			t.Fatal(key)

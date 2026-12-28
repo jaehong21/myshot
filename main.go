@@ -136,6 +136,42 @@ func start(verify bool, result chan<- error, test func(func())) {
 			export(false, false)
 		}
 	}
+	hideForCapture := func() {
+		if prefs.win != nil && !prefs.win.IsDestroyed() {
+			prefs.win.Hide()
+		}
+		win.Hide()
+	}
+	var cancelPicker context.CancelFunc
+	selectWindow := func() {
+		if busy.Peek() || overlay != nil || !allow() {
+			return
+		}
+		visible := win.IsVisible()
+		settingsVisible := prefs.win != nil && !prefs.win.IsDestroyed() && prefs.win.IsVisible()
+		hideForCapture()
+		ctx, cancel := context.WithCancel(context.Background())
+		cancelPicker = cancel
+		go func() {
+			defer cancel()
+			img, err := pickWindow(ctx)
+			win.Update(func() {
+				cancelPicker = nil
+				report(err)
+				if img != nil {
+					accept(img)
+				} else if err != nil {
+					checkAccess()
+				}
+				if visible || img != nil || err != nil {
+					show()
+				}
+				if settingsVisible && img == nil {
+					prefs.open()
+				}
+			})
+		}()
+	}
 	capture := func(src sc.Source, area bool) {
 		if busy.Peek() || overlay != nil || !allow() {
 			return
@@ -143,10 +179,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 		display := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 		if !src.IsWindow() {
 			src = sc.DisplaySource(display.ID)
-			if prefs.win != nil && !prefs.win.IsDestroyed() {
-				prefs.win.Hide()
-			}
-			win.Hide()
+			hideForCapture()
 		}
 		opts := sc.Options{HideCursor: !prefs.p.ShowCursor}
 		go func() {
@@ -303,7 +336,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			editorBar{preview: preview, busy: busy, recording: recording, undo: undo, redo: redo, tool: tool, zoom: zoom, keys: prefs.keys,
-				area: selectArea, full: full, windows: list, stop: func() { stop() }, edit: edit, export: export}.view()
+				area: selectArea, window: selectWindow, full: full, windows: list, stop: func() { stop() }, edit: edit, export: export}.view()
 			ui.Show(needsAccess.Get, func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(12), s.Padding(12), s.Radius(10), s.Background(s.Palette.Surface)).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Basis(0), s.Gap(3)).Children(func() {
@@ -364,8 +397,9 @@ func start(verify bool, result chan<- error, test func(func())) {
 							ui.Column().Style(s.Grow(1), s.Justify(s.Center), s.Align(s.Center), s.Gap(16)).Children(func() {
 								ui.Row().Style(s.Gap(8)).Children(func() {
 									ui.PrimaryButton("Capture area").Disabled(busy).OnClick(selectArea)
+									ui.Button("Capture window").Disabled(busy).OnClick(selectWindow)
 									ui.Button("Full screen").Disabled(busy).OnClick(full)
-									ui.Button("Window or GIF…").Disabled(busy).OnClick(list)
+									ui.Button("Window list / GIF…").Disabled(busy).OnClick(list)
 								})
 								ui.ButtonBase().Label("Try the editor").OnClick(func() { load(sample()) }).Disabled(busy).Children(func() {
 									ui.Text("Try the editor").Style(s.TextColor(s.Palette.TextMuted), s.FontSize(13))
@@ -390,7 +424,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 		title = fmt.Sprintf("MyShot verification %d", os.Getpid())
 	} else {
 		prefs.p, loadErr = readSettings()
-		prefs.area, prefs.full = selectArea, full
+		prefs.area, prefs.window, prefs.full = selectArea, selectWindow, full
 		prefs.keys.Set(prefs.p.copyKeys())
 		mygo.Theme.SetSource(prefs.p.Appearance)
 	}
@@ -408,6 +442,9 @@ func start(verify bool, result chan<- error, test func(func())) {
 			}
 		})
 		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+			if cancelPicker != nil {
+				cancelPicker()
+			}
 			if cancelGuide != nil {
 				cancelGuide()
 			}
@@ -424,6 +461,7 @@ func start(verify bool, result chan<- error, test func(func())) {
 		mygo.App.SetMenu(applicationMenu(openSettings))
 		_, err := mygo.NewTray(mygo.TrayOptions{Icon: menuBarIcon, IconIsTemplate: true, ToolTip: "MyShot", Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{Label: "Capture Area", Click: func(*mygo.MenuItem, *mygo.Window) { selectArea() }},
+			{Label: "Capture Window", Click: func(*mygo.MenuItem, *mygo.Window) { selectWindow() }},
 			{Label: "Full Screen", Click: func(*mygo.MenuItem, *mygo.Window) { full() }},
 			{Label: "Open Editor", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 			mygo.Separator(), {Label: "Settings…", Click: openSettings},

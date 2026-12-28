@@ -76,14 +76,14 @@ func (k copyKeys) hint() string {
 }
 
 type editorBar struct {
-	keys                        *ui.Signal[copyKeys]
-	preview                     *ui.Signal[*image.RGBA]
-	busy, recording, undo, redo *ui.Signal[bool]
-	tool                        *ui.Signal[string]
-	zoom                        *canvasZoom
-	area, full, windows, stop   func()
-	edit                        func(int)
-	export                      func(bool, bool)
+	keys                              *ui.Signal[copyKeys]
+	preview                           *ui.Signal[*image.RGBA]
+	busy, recording, undo, redo       *ui.Signal[bool]
+	tool                              *ui.Signal[string]
+	zoom                              *canvasZoom
+	area, window, full, windows, stop func()
+	edit                              func(int)
+	export                            func(bool, bool)
 }
 
 func (b editorBar) view() {
@@ -94,8 +94,9 @@ func (b editorBar) view() {
 	})).Children(func() {
 		toolbarButton("New capture", "New capture", "", false, b.busy.Get).Menu(func(m *ui.Menu) {
 			m.Item("Capture area").OnClick(b.area)
+			m.Item("Capture window").OnClick(b.window)
 			m.Item("Full screen").OnClick(b.full)
-			m.Item("Window or GIF…").OnClick(b.windows)
+			m.Item("Window list / GIF…").OnClick(b.windows)
 		})
 		ui.Show(func() bool { return b.preview.Get() == nil }, func() {
 			ui.Text("MyShot").Style(s.FontSize(14), s.FontWeight(s.Medium), s.Margin(0, 8))

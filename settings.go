@@ -15,7 +15,7 @@ import (
 
 type preferences struct {
 	Appearance               mygo.ThemeSource
-	Area, Full               string
+	Area, Window, Full       string
 	Copy, CopyHide           string
 	CopyOriginal, ShowCursor bool
 	Folder                   string
@@ -40,7 +40,7 @@ func (p *preferences) validateShortcut(field *string, key ui.KeyShortcut) error 
 	if isZoomKey(key) {
 		return errors.New("used by Zoom")
 	}
-	for other, name := range map[*string]string{&p.Area: "Capture area", &p.Full: "Full screen", &p.Copy: "Copy PNG", &p.CopyHide: "Copy and hide"} {
+	for other, name := range map[*string]string{&p.Area: "Capture area", &p.Window: "Capture window", &p.Full: "Full screen", &p.Copy: "Copy PNG", &p.CopyHide: "Copy and hide"} {
 		k, _ := ui.ParseKeyShortcut(*other)
 		if field != other && key == k {
 			return fmt.Errorf("used by %s", name)
@@ -50,7 +50,7 @@ func (p *preferences) validateShortcut(field *string, key ui.KeyShortcut) error 
 		key.Mods == ui.Cmd|ui.Shift && key.Key == ui.KeyZ {
 		return errors.New("used by the editor")
 	}
-	if (field == &p.Area || field == &p.Full) && key.Mods == ui.Cmd && key.Key == ui.KeyC {
+	if (field == &p.Area || field == &p.Window || field == &p.Full) && key.Mods == ui.Cmd && key.Key == ui.KeyC {
 		return errors.New("reserved for Copy")
 	}
 	return nil
@@ -108,13 +108,13 @@ func (p preferences) save() error {
 }
 
 type settings struct {
-	p          preferences
-	win        *mygo.Window
-	area, full func()
-	message    *ui.Signal[string]
-	keys       *ui.Signal[copyKeys]
-	listening  bool
-	mode       uintptr
+	p                  preferences
+	win                *mygo.Window
+	area, window, full func()
+	message            *ui.Signal[string]
+	keys               *ui.Signal[copyKeys]
+	listening          bool
+	mode               uintptr
 }
 
 func (c *settings) registerCapture(acc string, name string, run func()) error {
@@ -132,7 +132,7 @@ func (c *settings) register() error {
 	for _, binding := range []struct {
 		key, name string
 		fn        func()
-	}{{c.p.Area, "Capture area", c.area}, {c.p.Full, "Full screen", c.full}} {
+	}{{c.p.Area, "Capture area", c.area}, {c.p.Window, "Capture window", c.window}, {c.p.Full, "Full screen", c.full}} {
 		if binding.key != "" {
 			if err := c.registerCapture(binding.key, binding.name, binding.fn); err != nil {
 				errs = append(errs, fmt.Errorf("%s unavailable: %w", binding.key, err))
@@ -145,7 +145,7 @@ func (c *settings) register() error {
 func (c *settings) open() {
 	if c.win == nil || c.win.IsDestroyed() {
 		c.win = mygo.NewWindow(mygo.WindowOptions{
-			Title: "MyShot Settings", Width: 548, Height: 668, DisableResize: true, DisableFullScreen: true,
+			Title: "MyShot Settings", Width: 548, Height: 708, DisableResize: true, DisableFullScreen: true,
 			Content: ui.View(c.view),
 		})
 	}
@@ -256,6 +256,7 @@ func (c *settings) view() {
 		ui.Text("Global shortcuts").Style(title)
 		ui.Column().Style(card).Children(func() {
 			shortcut("Capture area", &c.p.Area, c.area)
+			shortcut("Capture window", &c.p.Window, c.window)
 			shortcut("Full screen", &c.p.Full, c.full)
 		})
 		ui.Text("Editor shortcuts").Style(title)

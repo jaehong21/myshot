@@ -16,6 +16,9 @@ import (
 func TestEditor(t *testing.T) {
 	start(false, nil, func(view func()) {
 		tt := ui.NewTester(view, 980, 640)
+		if _, ok := tt.Find("Capture window"); !ok {
+			t.Fatal("missing window picker")
+		}
 		if err := tt.Click("Try the editor"); err != nil {
 			t.Fatal(err)
 		}
