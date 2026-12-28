@@ -200,6 +200,23 @@ func TestAreaGuidesAndDimming(t *testing.T) {
 	}
 }
 
+func TestSpotlightBrightness(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 80, 40))
+	draw.Draw(src, src.Bounds(), image.NewUniform(color.RGBA{250, 250, 250, 255}), image.Point{}, draw.Src)
+	d := document{original: src}
+	d.add(mark{kind: "Spot", from: image.Pt(10, 10), to: image.Pt(40, 30)})
+	d.add(mark{kind: "Spot", from: image.Pt(60, 30), to: image.Pt(30, 10)})
+	img := d.render()
+	for _, x := range []int{15, 35, 55} {
+		if img.RGBAAt(x, 20) != src.RGBAAt(x, 20) {
+			t.Fatalf("spotlight changed original at x=%d", x)
+		}
+	}
+	if got := img.RGBAAt(5, 20); got != (color.RGBA{196, 196, 196, 255}) {
+		t.Fatalf("unexpected spotlight background: %v", got)
+	}
+}
+
 func TestRedactionAndCrop(t *testing.T) {
 	d := document{original: sample()}
 	d.add(mark{"Mask", image.Pt(200, 200), image.Pt(400, 400), ""})

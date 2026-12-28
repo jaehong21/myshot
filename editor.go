@@ -83,7 +83,8 @@ func (d *document) render() *image.RGBA {
 	}
 	if len(spots) > 0 {
 		mask := image.NewAlpha(dst.Bounds())
-		draw.Draw(mask, dst.Bounds(), image.NewUniform(color.Alpha{145}), image.Point{}, draw.Src)
+		const spotlightDim = 55 // ~22% black, applied once across all spotlights.
+		draw.Draw(mask, dst.Bounds(), image.NewUniform(color.Alpha{A: spotlightDim}), image.Point{}, draw.Src)
 		for _, r := range spots {
 			draw.Draw(mask, r, image.Transparent, image.Point{}, draw.Src)
 		}
