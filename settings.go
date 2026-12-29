@@ -31,6 +31,17 @@ func defaults() preferences {
 	}
 }
 
+func saveFolder(folder string) string {
+	if folder != "" {
+		return folder
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "Downloads")
+}
+
 type editorKeys struct{ copy, hide, undo, redo ui.KeyShortcut }
 
 func (p preferences) editorKeys() editorKeys {
@@ -374,13 +385,13 @@ func (c *settings) view(openAtLogin bool, version string) {
 				ui.Spacer()
 				ui.Text(func() string {
 					if folder.Get() == "" {
-						return "Last used folder"
+						return "~/Downloads"
 					}
 					return folder.Get()
 				}).Style(s.MinWidth(0), s.MaxWidth(220), s.MaxLines(1), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 				ui.Show(func() bool { return folder.Get() != "" }, func() { ui.Button("Reset").OnClick(func() { folder.Set("") }) })
 				ui.Button("Choose…").OnClick(func() {
-					parent, path := c.win, folder.Peek()
+					parent, path := c.win, saveFolder(folder.Peek())
 					go func() {
 						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Directory: true, CreateDirectories: true, DefaultPath: path, ButtonLabel: "Choose"})
 						parent.Update(func() {

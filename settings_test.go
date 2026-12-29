@@ -8,6 +8,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestSaveFolder(t *testing.T) {
+	t.Setenv("HOME", "/Users/example")
+	if got := saveFolder(defaults().Folder); got != "/Users/example/Downloads" {
+		t.Fatalf("default save folder: %q", got)
+	}
+	if got := saveFolder("/tmp/My Shots"); got != "/tmp/My Shots" {
+		t.Fatalf("custom save folder: %q", got)
+	}
+}
+
 func TestPreferences(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

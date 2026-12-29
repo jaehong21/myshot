@@ -28,7 +28,7 @@ var tools = []struct {
 
 func saveFile(win *mygo.Window, data []byte, ext, folder string) (string, error) {
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-		Parent: win, DefaultPath: filepath.Join(folder, "MyShot "+time.Now().Format("2006-01-02 15.04.05")+"."+ext),
+		Parent: win, DefaultPath: filepath.Join(saveFolder(folder), "MyShot "+time.Now().Format("2006-01-02 15.04.05")+"."+ext),
 		Filters: []mygo.FileFilter{{Name: ext, Extensions: []string{ext}}},
 	})
 	if err != nil || path == "" {
