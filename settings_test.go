@@ -31,7 +31,7 @@ func TestPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy, err := readSettings()
-	if err != nil || !legacy.HideFromDock || legacy.Full != "Alt+Shift+1" || legacy.copyKeys() != defaults().copyKeys() {
+	if err != nil || !legacy.HideFromDock || legacy.Full != "Alt+Shift+1" || legacy.editorKeys() != defaults().editorKeys() {
 		t.Fatal(legacy, err)
 	}
 }
@@ -65,6 +65,13 @@ func TestSettingsPages(t *testing.T) {
 		tt.Frame()
 		if r, ok := tt.Find(tc.item); !ok || r.X < settingsSidebarWidth || r.X+r.W > settingsWidth-20 || r.Y < 52 || r.Y+r.H > settingsHeight {
 			t.Fatalf("%s: %s at %+v, %v", tc.page, tc.item, r, tt.Texts())
+		}
+		if tc.page == shortcutsPage {
+			for _, name := range []string{"Undo", "Redo"} {
+				if _, ok := tt.Find(name); !ok {
+					t.Fatalf("missing shortcut recorder: %s", name)
+				}
+			}
 		}
 		if tc.page == aboutPage {
 			if err := tt.Click(tc.item); err != nil {
@@ -115,7 +122,7 @@ func TestSettingsPages(t *testing.T) {
 
 func TestCopyBindings(t *testing.T) {
 	p := defaults()
-	k := ui.NewSignal(p.copyKeys())
+	k := ui.NewSignal(p.editorKeys())
 	text := ui.NewSignal(false)
 	var copies, hides int
 	tt := ui.NewTester(func() {
@@ -129,9 +136,10 @@ func TestCopyBindings(t *testing.T) {
 				} else {
 					copies++
 				}
-			})
+			}, func(int) { t.Fatal("unexpected edit") })
 		})
 	}, 400, 300)
+	defer tt.Close()
 	tt.Key(ui.Cmd, ui.KeyC)
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	if hides != 0 {
@@ -147,7 +155,7 @@ func TestCopyBindings(t *testing.T) {
 	text.Set(false)
 	p.Copy = "CmdOrCtrl+Shift+C"
 	p.CopyHide = ""
-	k.Set(p.copyKeys())
+	k.Set(p.editorKeys())
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyC)
 	tt.Key(ui.Cmd, ui.KeyEnter)
@@ -160,14 +168,46 @@ func TestCopyBindings(t *testing.T) {
 	}
 }
 
+func TestHistoryBindings(t *testing.T) {
+	p := defaults()
+	keys := ui.NewSignal(p.editorKeys())
+	var delta int
+	tt := ui.NewTester(func() {
+		ui.Dynamic(func() {
+			keys.Get().bind(false, func(bool, bool) { t.Fatal("unexpected export") }, func(d int) { delta += d })
+		})
+	}, 400, 300)
+	defer tt.Close()
+	p.Undo, p.Redo = "CmdOrCtrl+U", "CmdOrCtrl+Y"
+	keys.Set(p.editorKeys())
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyZ)
+	tt.Key(ui.Cmd, ui.KeyU)
+	if delta != -1 {
+		t.Fatal(delta)
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	tt.Key(ui.Cmd, ui.KeyY)
+	if delta != 0 {
+		t.Fatal(delta)
+	}
+	p.Undo, p.Redo = "", ""
+	keys.Set(p.editorKeys())
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyU)
+	if delta != 0 {
+		t.Fatal("cleared shortcut still active")
+	}
+}
+
 func TestShortcutConflicts(t *testing.T) {
 	p := defaults()
 	p.Window = "Alt+Shift+5"
-	if p.validateShortcut(&p.Window, p.copyKeys().copy) == nil ||
+	if p.validateShortcut(&p.Window, p.editorKeys().copy) == nil ||
 		p.validateShortcut(&p.Full, ui.KeyShortcut{Mods: ui.Alt | ui.Shift, Key: ui.Key5}) == nil {
 		t.Fatal("window shortcut conflict accepted")
 	}
-	for _, key := range []ui.KeyShortcut{p.copyKeys().hide, {Mods: ui.Cmd, Key: ui.KeyS}, {Mods: ui.Alt | ui.Shift, Key: ui.Key4}} {
+	for _, key := range []ui.KeyShortcut{p.editorKeys().hide, p.editorKeys().undo, p.editorKeys().redo, {Mods: ui.Cmd, Key: ui.KeyS}, {Mods: ui.Alt | ui.Shift, Key: ui.Key4}} {
 		if p.validateShortcut(&p.Copy, key) == nil {
 			t.Fatal(key)
 		}

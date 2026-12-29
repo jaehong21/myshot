@@ -18,20 +18,28 @@ type preferences struct {
 	Appearance               mygo.ThemeSource
 	Area, Window, Full       string
 	Copy, CopyHide           string
+	Undo, Redo               string
 	CopyOriginal, ShowCursor bool
 	Folder                   string
 }
 
 func defaults() preferences {
-	return preferences{HideFromDock: true, Appearance: mygo.ThemeSystem, Area: "Alt+Shift+4", Copy: "CmdOrCtrl+C", CopyHide: "CmdOrCtrl+Shift+C"}
+	return preferences{
+		HideFromDock: true, Appearance: mygo.ThemeSystem, Area: "Alt+Shift+4",
+		Copy: "CmdOrCtrl+C", CopyHide: "CmdOrCtrl+Shift+C",
+		Undo: "CmdOrCtrl+Z", Redo: "CmdOrCtrl+Shift+Z",
+	}
 }
 
-type copyKeys struct{ copy, hide ui.KeyShortcut }
+type editorKeys struct{ copy, hide, undo, redo ui.KeyShortcut }
 
-func (p preferences) copyKeys() copyKeys {
-	copyKey, _ := ui.ParseKeyShortcut(p.Copy)
-	hideKey, _ := ui.ParseKeyShortcut(p.CopyHide)
-	return copyKeys{copyKey, hideKey}
+func (p preferences) editorKeys() editorKeys {
+	var k editorKeys
+	k.copy, _ = ui.ParseKeyShortcut(p.Copy)
+	k.hide, _ = ui.ParseKeyShortcut(p.CopyHide)
+	k.undo, _ = ui.ParseKeyShortcut(p.Undo)
+	k.redo, _ = ui.ParseKeyShortcut(p.Redo)
+	return k
 }
 
 func (p *preferences) validateShortcut(field *string, key ui.KeyShortcut) error {
@@ -41,14 +49,16 @@ func (p *preferences) validateShortcut(field *string, key ui.KeyShortcut) error 
 	if isZoomKey(key) {
 		return errors.New("used by Zoom")
 	}
-	for other, name := range map[*string]string{&p.Area: "Capture area", &p.Window: "Capture window", &p.Full: "Full screen", &p.Copy: "Copy PNG", &p.CopyHide: "Copy and hide"} {
+	for other, name := range map[*string]string{
+		&p.Area: "Capture area", &p.Window: "Capture window", &p.Full: "Full screen",
+		&p.Copy: "Copy PNG", &p.CopyHide: "Copy and hide", &p.Undo: "Undo", &p.Redo: "Redo",
+	} {
 		k, _ := ui.ParseKeyShortcut(*other)
 		if field != other && key == k {
 			return fmt.Errorf("used by %s", name)
 		}
 	}
-	if key.Mods == ui.Cmd && (key.Key == ui.KeyS || key.Key == ui.KeyZ) ||
-		key.Mods == ui.Cmd|ui.Shift && key.Key == ui.KeyZ {
+	if key.Mods == ui.Cmd && key.Key == ui.KeyS {
 		return errors.New("used by the editor")
 	}
 	if (field == &p.Area || field == &p.Window || field == &p.Full) && key.Mods == ui.Cmd && key.Key == ui.KeyC {
@@ -117,7 +127,7 @@ type settings struct {
 	needsAccess, guideOpened *ui.Signal[bool]
 	openGuide, onFocus       func()
 	message                  *ui.Signal[string]
-	keys                     *ui.Signal[copyKeys]
+	keys                     *ui.Signal[editorKeys]
 	listening                bool
 	mode                     uintptr
 }
@@ -260,7 +270,7 @@ func (c *settings) view(openAtLogin bool, version string) {
 			key = next
 			*value = next.Accelerator()
 			if run == nil {
-				c.keys.Set(c.p.copyKeys())
+				c.keys.Set(c.p.editorKeys())
 			}
 			save()
 		})
@@ -345,6 +355,10 @@ func (c *settings) view(openAtLogin bool, version string) {
 				shortcut("Copy PNG", &c.p.Copy, nil)
 				divider()
 				shortcut("Copy and hide", &c.p.CopyHide, nil)
+				divider()
+				shortcut("Undo", &c.p.Undo, nil)
+				divider()
+				shortcut("Redo", &c.p.Redo, nil)
 			})
 		case screenshotsPage:
 			ui.Text("Capture").Style(title)
