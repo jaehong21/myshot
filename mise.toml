@@ -10,25 +10,19 @@ run = "go fmt ./..."
 
 [tasks.lint]
 description = "Lint Go packages with golangci-lint"
-run = "golangci-lint run ./..."
+run = "golangci-lint run --allow-parallel-runners ./..."
 
 [tasks.test]
 description = "Run Go tests with the race detector"
 run = "go test -race ./..."
 
-[tasks.run]
-description = "Install and launch MyShot"
-depends = ["install"]
-run = "open /Applications/MyShot.app"
-
-[tasks.install]
-description = "Build, sign, and install MyShot in /Applications"
-alias = "app"
+[tasks.build]
+description = "Build and sign build/MyShot.app in this worktree"
 run = '''
 #!/bin/bash
 set -euo pipefail
 
-dest=/Applications/MyShot.app
+dest=build/MyShot.app
 bundle_id=com.jaehong21.myshot
 identity=${SIGN_IDENTITY:-}
 if [[ -z "$identity" ]]; then
@@ -37,6 +31,43 @@ if [[ -z "$identity" ]]; then
     echo "Select one Developer ID Application certificate with SIGN_IDENTITY." >&2
     exit 1
   fi
+fi
+
+mkdir -p build
+work=$(mktemp -d build/.myshot-build.XXXXXXXX)
+app="$work/MyShot.app"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+go build -tags mygo_noinspector -trimpath -o "$app/Contents/MacOS/MyShot" .
+cp Info.plist "$app/Contents/Info.plist"
+cp assets/MyShot.icns "$app/Contents/Resources/"
+permissionflow=$(go list -json=Dir github.com/egoist/mygo/plugins/permissionflow | plutil -extract Dir raw -)
+cp "$permissionflow/NOTICE.md" "$app/Contents/Resources/PermissionFlow-NOTICE.md"
+codesign --force --options runtime --timestamp=none --sign "$identity" "$app"
+codesign --verify --strict --verbose=2 "$app"
+requirement="identifier \"$bundle_id\" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+codesign --verify -R="$requirement" "$app"
+
+rm -rf "$dest"
+mv "$app" "$dest"
+echo "Built $dest"
+'''
+
+[tasks.install]
+description = "Build, install in /Applications, and launch MyShot"
+alias = ["app", "run"]
+depends = ["build"]
+run = '''
+#!/bin/bash
+set -euo pipefail
+
+dest=/Applications/MyShot.app
+bundle_id=com.jaehong21.myshot
+# Hold the same lock across worktrees until the installed app has launched.
+exec 9>>/Applications/.myshot-install.lock
+if ! /usr/bin/lockf -t 0 9; then
+  echo "Cannot acquire the MyShot install lock. Retry after any other install finishes." >&2
+  exit 1
 fi
 
 work=$(mktemp -d /Applications/.myshot-install.XXXXXXXX)
@@ -48,16 +79,8 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-go build -tags mygo_noinspector -trimpath -o "$app/Contents/MacOS/MyShot" .
-cp Info.plist "$app/Contents/Info.plist"
-cp assets/MyShot.icns "$app/Contents/Resources/"
-permissionflow=$(go list -json=Dir github.com/egoist/mygo/plugins/permissionflow | plutil -extract Dir raw -)
-cp "$permissionflow/NOTICE.md" "$app/Contents/Resources/PermissionFlow-NOTICE.md"
-codesign --force --options runtime --timestamp=none --sign "$identity" "$app"
+ditto build/MyShot.app "$app"
 codesign --verify --strict --verbose=2 "$app"
-requirement="identifier \"$bundle_id\" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
-codesign --verify -R="$requirement" "$app"
 
 if [[ -e "$dest" || -L "$dest" ]]; then
   if [[ -L "$dest" || $(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist") != "$bundle_id" ]]; then
@@ -71,7 +94,7 @@ if [[ -e "$dest" || -L "$dest" ]]; then
   codesign --verify -R="$previous" "$app"
 fi
 
-# Ask only the installed copy and the old local prototype to quit normally.
+# Quit only the installed copy and this worktree's local copy.
 running=$(/usr/bin/osascript -l JavaScript - "$bundle_id" "$dest" "$PWD/build/MyShot.app" <<'JS'
 ObjC.import('AppKit')
 function run([id, ...paths]) {
@@ -95,5 +118,5 @@ done
 if [[ -d "$dest" ]]; then mv "$dest" "$work/previous"; fi
 mv "$app" "$dest"
 echo "Installed $dest"
-if [[ -n "$running" ]]; then open -g "$dest"; fi
+open -g "$dest"
 '''
