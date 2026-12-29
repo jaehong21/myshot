@@ -11,61 +11,66 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-//go:embed assets/MenuBar.svg
-var irisSVG []byte
+//go:embed assets/Blur.svg
+var blurSVG []byte
 
-var iris = ui.MustParseSVG(irisSVG)
+//go:embed assets/Spotlight.svg
+var spotlightSVG []byte
+
+var toolIcons = map[string]*ui.SVG{
+	"Blur": ui.MustParseSVG(blurSVG),
+	"Spot": ui.MustParseSVG(spotlightSVG),
+}
 
 var toolSymbols = map[string]string{
 	"Rectangle": "rectangle", "Arrow": "arrow.up.right",
-	"Blur": "drop", "Mask": "rectangle.fill",
-	"Spot": "scope", "Number": "1.circle",
+	"Mask": "rectangle.fill", "Number": "1.circle",
 	"Text": "textformat", "Crop": "crop",
 }
 
-func toolbarButton(name, hint, symbol string, selected bool, disabled func() bool) ui.Element {
+func toolbarButton(name, hint string, selected bool, disabled func() bool) ui.Element {
 	base := s.Of(s.Width(32), s.Height(32), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
 		s.Hover(s.Background(s.Palette.Surface)), s.Pressed(s.Background(s.Palette.Border)),
 		s.FocusVisible(s.BorderWidth(1), s.BorderColor(s.Palette.Accent)), s.Disabled(s.Opacity(.35)))
 	ink := s.Palette.Text
 	if selected {
-		ink = s.RGB(255, 255, 255)
-		base = s.Of(base, s.Background(s.Hex("#007AFF")), s.Hover(s.Background(s.Hex("#0073F0"))), s.Pressed(s.Background(s.Hex("#0064D2"))))
+		ink = s.LightDark(s.Hex("#0066DA"), s.Hex("#85BEFF"))
+		base = s.Of(base, s.Background(s.LightDark(s.Hex("#E0EDFF"), s.Hex("#203D60"))),
+			s.Hover(s.Background(s.RGBA(0, 122, 255, .2))), s.Pressed(s.Background(s.RGBA(0, 122, 255, .3))))
 	}
 	btn := ui.ButtonBase().Label(name).Tooltip(hint).Style(base).Disabled(disabled)
 	btn.Children(func() {
-		if symbol == "" {
-			ui.Icon(iris).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Text))
-		} else {
-			sfsymbols.Symbol(symbol).Size(18).Weight(sfsymbols.Medium).Color(ink)
+		if icon := toolIcons[name]; icon != nil {
+			ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(ink))
+			return
 		}
+		size := float32(18)
+		if name == "Arrow" {
+			size = 16
+		}
+		sfsymbols.Symbol(toolSymbols[name]).Size(size).Weight(sfsymbols.Medium).Color(ink)
 	})
 	return btn
 }
 
 func barRule() {
-	ui.Box().Style(s.Width(1), s.Height(20), s.Margin(0, 8), s.Background(s.Palette.Border))
+	ui.Box().Style(s.Width(1), s.Height(18), s.Margin(0, 6), s.Background(s.Palette.Border))
 }
 
-func readout(value func() string, caption string, width float32) {
-	ui.Column().Style(s.Width(width), s.Align(s.Center), s.Gap(2)).Children(func() {
-		ui.Text(value).Style(s.FontSize(12), s.FontWeight(s.Medium), s.MaxLines(1))
-		ui.Text(caption).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-	})
-}
-
-func (k copyKeys) bind(text bool, export func(bool, bool)) {
-	bind := func(key ui.KeyShortcut, hide bool) {
+func (k editorKeys) bind(text bool, export func(bool, bool), edit func(int)) {
+	bind := func(key ui.KeyShortcut, run func()) {
 		if key.IsZero() || (text && key.Mods == ui.Cmd && key.Key == ui.KeyC) {
 			return
 		}
-		ui.Shortcut(key.Mods, key.Key, func() { export(false, hide) })
+		ui.Shortcut(key.Mods, key.Key, run)
 	}
-	bind(k.copy, false)
-	bind(k.hide, true)
+	bind(k.copy, func() { export(false, false) })
+	bind(k.hide, func() { export(false, true) })
+	bind(k.undo, func() { edit(-1) })
+	bind(k.redo, func() { edit(1) })
 }
 
-func (k copyKeys) hint() string {
+func (k editorKeys) hint() string {
 	hint := "Copy PNG"
 	if !k.copy.IsZero() {
 		hint += "   " + k.copy.String()
@@ -89,10 +94,9 @@ func (c rectangleControls) stroke() stroke {
 func styleMenu(name string, icon func(), content func(closeMenu func())) {
 	open := ui.NewSignal(false)
 	button := ui.ButtonBase().Label(name).Tooltip(name).Style(
-		s.Width(46), s.Height(28), s.Radius(14), s.Background(s.Palette.Surface),
+		s.Width(44), s.Height(32), s.Radius(8),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Gap(5),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Hover(s.Background(s.Palette.SurfaceHover)), s.FocusVisible(s.BorderColor(s.Palette.Accent)),
+		s.Hover(s.Background(s.Palette.Surface)), s.FocusVisible(s.BorderWidth(1), s.BorderColor(s.Palette.Accent)),
 		s.When(open, s.Background(s.Palette.Border)),
 	).OnClick(func() { open.Set(!open.Peek()) })
 	button.Children(func() {
@@ -106,7 +110,8 @@ func styleMenu(name string, icon func(), content func(closeMenu func())) {
 }
 
 func (c rectangleControls) view() {
-	ui.Row().Style(s.Align(s.Center), s.Margin(0, 6), s.Gap(5)).Children(func() {
+	barRule()
+	ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
 		styleMenu("Rectangle color", func() {
 			ui.Box().Style(s.Width(16), s.Height(16), s.Radius(8), s.BorderWidth(1),
 				s.BorderColor(s.RGBA(0, 0, 0, .14)), s.Background(c.color))
@@ -175,15 +180,14 @@ func (c rectangleControls) thickness(closeMenu func()) {
 }
 
 type editorBar struct {
-	rect                              rectangleControls
-	keys                              *ui.Signal[copyKeys]
-	preview                           *ui.Signal[*image.RGBA]
-	busy, recording, undo, redo       *ui.Signal[bool]
-	tool                              *ui.Signal[string]
-	zoom                              *canvasZoom
-	area, window, full, windows, stop func()
-	edit                              func(int)
-	export                            func(bool, bool)
+	rect            rectangleControls
+	keys            *ui.Signal[editorKeys]
+	preview         *ui.Signal[*image.RGBA]
+	busy, recording *ui.Signal[bool]
+	tool            *ui.Signal[string]
+	zoom            *canvasZoom
+	stop            func()
+	export          func(bool, bool)
 }
 
 func (b editorBar) view() {
@@ -192,57 +196,49 @@ func (b editorBar) view() {
 		t := bar.Get()
 		return s.Padding(0, 16+t.Right, 0, max(16, t.Left+16))
 	})).Children(func() {
-		toolbarButton("New capture", "New capture", "", false, b.busy.Get).Menu(func(m *ui.Menu) {
-			m.Item("Capture area").OnClick(b.area)
-			m.Item("Capture window").OnClick(b.window)
-			m.Item("Full screen").OnClick(b.full)
-			m.Item("Window list / GIF…").OnClick(b.windows)
-		})
 		ui.Show(func() bool { return b.preview.Get() == nil }, func() {
 			ui.Text("MyShot").Style(s.FontSize(14), s.FontWeight(s.Medium), s.Margin(0, 8))
 			ui.Spacer()
 		})
 		ui.Show(func() bool { return b.preview.Get() != nil }, func() {
-			barRule()
-			toolbarButton("Undo", "Undo   ⌘Z", "arrow.uturn.backward", false, func() bool { return b.busy.Get() || !b.undo.Get() }).OnClick(func() { b.edit(-1) })
-			toolbarButton("Redo", "Redo   ⇧⌘Z", "arrow.uturn.forward", false, func() bool { return b.busy.Get() || !b.redo.Get() }).OnClick(func() { b.edit(1) })
-			barRule()
-			ui.Row().Style(s.Align(s.Center), s.Background(s.Palette.Surface), s.Radius(11), s.Padding(2), s.Gap(1)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 				for _, t := range tools {
-					switch t.name {
-					case "Blur", "Spot", "Crop":
-						ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 3), s.Background(s.Palette.Border))
-					}
 					ui.Dynamic(func() {
-						toolbarButton(t.name, t.name+"   "+t.key+"\n"+t.hint, toolSymbols[t.name], b.tool.Get() == t.name, b.busy.Get).OnClick(func() { b.tool.Set(t.name) })
+						toolbarButton(t.name, t.name+"   "+t.key+"\n"+t.hint, b.tool.Get() == t.name, b.busy.Get).OnClick(func() { b.tool.Set(t.name) })
 					})
 				}
 			})
 			ui.Show(func() bool { return b.tool.Get() == "Rectangle" }, b.rect.view)
 			ui.Spacer()
-			size := ui.Current().Size()
-			ui.Show(func() bool { return b.tool.Get() != "Rectangle" || size.Get().Width >= 960 }, func() {
-				readout(func() string {
-					img := b.preview.Get()
-					if img == nil {
-						return ""
-					}
-					return dimensions(img)
-				}, "Image size", 104)
-				barRule()
-			})
-			ui.ButtonBase().Label("Zoom").Tooltip("Zoom options").Menu(func(m *ui.Menu) {
+			ui.Text(func() string {
+				img := b.preview.Get()
+				if img == nil {
+					return ""
+				}
+				return dimensions(img)
+			}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+			barRule()
+			ui.ButtonBase().Label("Zoom").Tooltip("Zoom options").Style(
+				s.Height(32), s.PaddingX(6), s.Radius(8), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6),
+				s.Hover(s.Background(s.Palette.Surface)), s.FocusVisible(s.BorderWidth(1), s.BorderColor(s.Palette.Accent)),
+			).Menu(func(m *ui.Menu) {
 				m.Item("Zoom In   ⌘+").OnClick(func() { b.zoom.step(true) })
 				m.Item("Zoom Out   ⌘−").OnClick(func() { b.zoom.step(false) })
 				m.Separator()
 				m.Item("Actual Pixels   ⌘0").OnClick(func() { b.zoom.set(100) })
 				m.Item("Fit to Window   ⌘9").OnClick(func() { b.zoom.set(0) })
 			}).Children(func() {
-				readout(func() string { return fmt.Sprintf("%d%%", b.zoom.current.Get()) }, "Zoom", 44)
+				ui.Text(func() string { return fmt.Sprintf("%d%%", b.zoom.current.Get()) }).Style(s.FontSize(12), s.FontWeight(s.Medium))
+				sfsymbols.Symbol("chevron.down").Size(9).Weight(sfsymbols.Medium).Color(s.Palette.TextMuted)
 			})
-			barRule()
-			toolbarButton("Save…", "Save PNG   ⌘S", "square.and.arrow.down", false, b.busy.Get).OnClick(func() { b.export(true, false) })
-			ui.PrimaryButton("Copy").Label("Copy PNG").Tooltip(func() string { return b.keys.Get().hint() }).Style(s.Margin(0, 0, 0, 6), s.Radius(15), s.PaddingX(15)).Disabled(b.busy).OnClick(func() { b.export(false, false) })
+			ui.Row().Style(s.MarginLeft(8), s.Gap(6)).Children(func() {
+				action := s.Of(s.Width(64), s.Height(32), s.Radius(8), s.Padding(0), s.BorderWidth(0), s.FontSize(13))
+				ui.Button("Save…").Tooltip("Save PNG   ⌘S").Style(action, s.Background(s.Palette.Surface),
+					s.Hover(s.Background(s.Palette.SurfaceHover))).Disabled(b.busy).OnClick(func() { b.export(true, false) })
+				ui.PrimaryButton("Copy").Label("Copy PNG").Tooltip(func() string { return b.keys.Get().hint() }).
+					Style(action, s.Background(s.Hex("#076FEE")), s.Hover(s.Background(s.Hex("#0064D2")))).
+					Disabled(b.busy).OnClick(func() { b.export(false, false) })
+			})
 		})
 		ui.Show(b.recording.Get, func() { ui.PrimaryButton("Stop GIF").OnClick(b.stop) })
 	})

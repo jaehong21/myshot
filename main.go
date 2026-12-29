@@ -63,9 +63,8 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 	var win *mygo.Window
 	status := ui.NewSignal("")
 	zoom := newCanvasZoom()
-	undo, redo := ui.NewSignal(false), ui.NewSignal(false)
 	prefs := &settings{p: defaults(), message: ui.NewSignal("")}
-	prefs.keys = ui.NewSignal(prefs.p.copyKeys())
+	prefs.keys = ui.NewSignal(prefs.p.editorKeys())
 	var export func(bool, bool)
 	busy := ui.NewSignal(false)
 	preview := ui.NewSignal[*image.RGBA](nil)
@@ -136,16 +135,12 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 			zoom.set(0)
 		}
 		preview.Set(img)
-		undo.Set(doc.index > 0)
-		redo.Set(doc.index < len(doc.history))
 	}
 	load := func(img *image.RGBA) {
 		zoom.set(0)
 		doc = document{original: img}
 		windows.Set(nil)
 		preview.Set(img)
-		undo.Set(false)
-		redo.Set(false)
 	}
 	report := func(err error) {
 		busy.Set(false)
@@ -390,8 +385,6 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 			}
 		})
 		ui.Shortcut(ui.Cmd, ui.KeyS, func() { export(true, false) })
-		ui.Shortcut(ui.Cmd, ui.KeyZ, func() { edit(-1) })
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() { edit(1) })
 		ui.Shortcut(0, ui.KeyEscape, func() {
 			if recording.Peek() {
 				stop()
@@ -401,11 +394,11 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 			}
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			editorBar{preview: preview, busy: busy, recording: recording, undo: undo, redo: redo, tool: tool, rect: rect, zoom: zoom, keys: prefs.keys,
-				area: selectArea, window: selectWindow, full: full, windows: list, stop: func() { stop() }, edit: edit, export: export}.view()
+			editorBar{preview: preview, busy: busy, recording: recording, tool: tool, rect: rect, zoom: zoom, keys: prefs.keys,
+				stop: func() { stop() }, export: export}.view()
 			ui.Show(func() bool { return preview.Get() != nil }, func() {
 				zoom.shortcuts()
-				ui.Dynamic(func() { prefs.keys.Get().bind(tool.Get() == "Text", export) })
+				ui.Dynamic(func() { prefs.keys.Get().bind(tool.Get() == "Text", export, edit) })
 				for _, t := range tools {
 					ui.Shortcut(0, t.code, func() { tool.Set(t.name) })
 				}
@@ -464,7 +457,7 @@ func start(verify bool, result chan<- error, test func(func(), func(*image.RGBA)
 	} else {
 		prefs.p, loadErr = readSettings()
 		prefs.area, prefs.window, prefs.full = selectArea, selectWindow, full
-		prefs.keys.Set(prefs.p.copyKeys())
+		prefs.keys.Set(prefs.p.editorKeys())
 		mygo.Theme.SetSource(prefs.p.Appearance)
 	}
 	win = mygo.NewWindow(mygo.WindowOptions{Title: title, Hidden: !verify, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 52, Width: 980, Height: 640, MinWidth: 860, MinHeight: 400, Content: ui.View(view)})

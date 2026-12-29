@@ -23,7 +23,7 @@ var tools = []struct {
 	{"Spot", "S", ui.KeyS, "Drag to highlight one or more areas."},
 	{"Number", "C", ui.KeyC, "Click to add numbered steps."},
 	{"Text", "T", ui.KeyT, "Enter a label and click to place it. Esc exits text mode."},
-	{"Crop", "K", ui.KeyK, "Drag to crop. Undo with ⌘Z."},
+	{"Crop", "K", ui.KeyK, "Drag to crop."},
 }
 
 func saveFile(win *mygo.Window, data []byte, ext, folder string) (string, error) {

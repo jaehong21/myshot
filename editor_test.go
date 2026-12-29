@@ -40,6 +40,11 @@ func TestEditor(t *testing.T) {
 		if !strings.Contains(text(), "1080 × 560") {
 			t.Fatal(text())
 		}
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+		tt.Frame()
+		if strings.Contains(text(), "1080 × 560") {
+			t.Fatal("redo did not restore crop")
+		}
 		tt.Key(0, ui.KeyT)
 		tt.Frame()
 		if _, ok := tt.Find("Annotation text"); !ok {
@@ -75,17 +80,22 @@ func TestCompactToolbar(t *testing.T) {
 		load(sample())
 		tt.Frame()
 		var right float32
-		for _, name := range []string{"New capture", "Undo", "Redo", "Rectangle", "Arrow", "Blur", "Mask", "Spot", "Number", "Text", "Crop", "Rectangle color", "Rectangle thickness", "Zoom", "Save…", "Copy PNG"} {
+		for _, name := range []string{"New capture", "Undo", "Redo", "Image size"} {
+			if _, ok := tt.Find(name); ok {
+				t.Fatalf("unexpected header item: %s", name)
+			}
+		}
+		for _, name := range []string{"Rectangle", "Arrow", "Blur", "Mask", "Spot", "Number", "Text", "Crop", "Rectangle color", "Rectangle thickness", "Zoom", "Save…", "Copy PNG"} {
 			r, ok := tt.Find(name)
-			if !ok || r.X < right || r.X+r.W > width || r.Y+r.H > 52 || r.W < 20 {
+			if !ok || r.X < right || r.X+r.W > width || r.Y != 10 || r.H != 32 || r.W < 32 {
 				t.Fatalf("%s: %+v after %v", name, r, right)
 			}
 			right = r.X + r.W
 		}
-		swatch, _ := tt.Find("Rectangle color")
-		thickness, _ := tt.Find("Rectangle thickness")
-		if swatch.Y != thickness.Y || swatch.H != thickness.H || swatch.Y+swatch.H/2 != 26 {
-			t.Fatalf("misaligned toolbar controls: color %+v, thickness %+v", swatch, thickness)
+		save, _ := tt.Find("Save…")
+		copyButton, _ := tt.Find("Copy PNG")
+		if save.W != 64 || copyButton.W != save.W || copyButton.X-save.X-save.W != 6 {
+			t.Fatalf("export buttons: %+v %+v", save, copyButton)
 		}
 	})
 }
