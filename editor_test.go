@@ -71,6 +71,33 @@ func TestViewport(t *testing.T) {
 	}
 }
 
+func TestToolbarIconEdges(t *testing.T) {
+	for _, scale := range []int{1, 2} {
+		tt := ui.NewTester(func() {
+			ui.Box().Style(s.Background(s.Hex("#ffffff"))).Children(func() {
+				ui.Icon(toolIcons["Rectangle"]).Style(s.Width(toolIconSize), s.Height(toolIconSize), s.TextColor(s.Hex("#000000")))
+			})
+		}, toolIconSize, toolIconSize)
+		defer tt.Close()
+		tt.SetScale(float32(scale))
+		tt.Frame()
+		img := tt.Image()
+		// Only the inner edge of a 1.5pt stroke has partial coverage at 1x.
+		want := []uint8{255, 0, 128, 255}
+		if scale == 2 {
+			want = []uint8{255, 255, 0, 0, 0, 255}
+		}
+		for offset, shade := range want {
+			for _, x := range []int{offset, img.Rect.Dx() - 1 - offset} {
+				v := img.RGBAAt(x, img.Rect.Dy()/2).R
+				if diff := int(v) - int(shade); diff < -2 || diff > 2 {
+					t.Fatalf("%dx: x=%d: got %d, want %d", scale, x, v, shade)
+				}
+			}
+		}
+	}
+}
+
 func TestCompactToolbar(t *testing.T) {
 	start(false, nil, func(view func(), load func(*image.RGBA)) {
 		// The headless window has no traffic lights; reserve their width.

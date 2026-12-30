@@ -1,7 +1,7 @@
 package main
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"image"
 	"image/color"
@@ -11,22 +11,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-//go:embed assets/Blur.svg
-var blurSVG []byte
+//go:embed assets/tools/*.svg
+var toolAssets embed.FS
 
-//go:embed assets/Spotlight.svg
-var spotlightSVG []byte
+// Match the SVG view boxes to keep the outer edges pixel-aligned.
+const toolIconSize = 16
 
-var toolIcons = map[string]*ui.SVG{
-	"Blur": ui.MustParseSVG(blurSVG),
-	"Spot": ui.MustParseSVG(spotlightSVG),
-}
-
-var toolSymbols = map[string]string{
-	"Rectangle": "rectangle", "Arrow": "arrow.up.right",
-	"Mask": "rectangle.fill", "Number": "1.circle",
-	"Text": "textformat", "Crop": "crop",
-}
+var toolIcons = func() map[string]*ui.SVG {
+	icons := make(map[string]*ui.SVG, len(tools))
+	for _, tool := range tools {
+		data, err := toolAssets.ReadFile("assets/tools/" + tool.name + ".svg")
+		if err != nil {
+			panic(err)
+		}
+		icons[tool.name] = ui.MustParseSVG(data)
+	}
+	return icons
+}()
 
 func toolbarButton(name, hint string, selected bool, disabled func() bool) ui.Element {
 	base := s.Of(s.Width(32), s.Height(32), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
@@ -40,15 +41,7 @@ func toolbarButton(name, hint string, selected bool, disabled func() bool) ui.El
 	}
 	btn := ui.ButtonBase().Label(name).Tooltip(hint).Style(base).Disabled(disabled)
 	btn.Children(func() {
-		if icon := toolIcons[name]; icon != nil {
-			ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(ink))
-			return
-		}
-		size := float32(18)
-		if name == "Arrow" {
-			size = 16
-		}
-		sfsymbols.Symbol(toolSymbols[name]).Size(size).Weight(sfsymbols.Medium).Color(ink)
+		ui.Icon(toolIcons[name]).Style(s.Width(toolIconSize), s.Height(toolIconSize), s.TextColor(ink))
 	})
 	return btn
 }
